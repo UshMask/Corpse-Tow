@@ -493,8 +493,19 @@ function E.release(key,destination,transfer,context)
         -- item. Bring back the exact original before permitting absent recovery.
         if destination and owned(item,destination) then move(item,destination,r.container,transfer) end
         if not item:getContainer() and not item:getWorldItem() then pcall(r.container.AddItem,r.container,item) end
-        if owned(item,r.container) and not find(live,row.id) then
+        local presentNow,lookupError=find(live,row.id)
+        if lookupError then problem=lookupError end
+        if owned(item,r.container) and not presentNow and not lookupError then
             local ack,ackError=checkpoint(live)
+            -- A yielding checkpoint can invalidate both ownership samples.
+            if ack and matches(updated.owner,live) then
+                presentNow,lookupError=find(live,row.id)
+                if presentNow or lookupError or not owned(item,r.container) then
+                    ack=false;ackError=lookupError or 'equipment transfer outcome unresolved'
+                end
+            elseif ack then
+                ack=false;ackError='equipment owner unavailable'
+            end
             if ack then
                 local restored,writeError=replace(r,key,copy(row))
                 return false,not restored and writeError or moveError or problem
@@ -584,18 +595,25 @@ function E.releaseLink(id,revision,destination,transfer)
         data.graph=graph
         local ok,writeError=write(r,data);if not ok then return false,writeError end
     end
+    local function interrupted(reason)
+        local a,b=r.data.rows[link.equipment],r.data.rows[link.extension]
+        if a and b and (a.state=='released')~=(b.state=='released') then
+            return false,'IGUI_CVP_PartialReturn'
+        end
+        return false,reason
+    end
     for _,key in ipairs({link.equipment,link.extension}) do
         if not r.data.graph.links[id] then return true end
-        local row,why=current(r,key);if not row then return false,why end
+        local row,why=current(r,key);if not row then return interrupted(why) end
         if row.state~='held' and row.state~='released' then
             local desc,live=describe(destination)
-            if not desc then return false,live end
-            local ok,problem=recoverOne(r,key,live);if not ok then return false,problem end
+            if not desc then return interrupted(live) end
+            local ok,problem=recoverOne(r,key,live);if not ok then return interrupted(problem) end
             row=r.data.rows[key]
         end
         if row and row.state~='released' then
             local ok,problem=E.release(key,destination,transfer,{link={id=id,revision=r.data.graph.links[id].revision}})
-            if not ok then return false,problem end
+            if not ok then return interrupted(problem) end
         end
     end
     return true

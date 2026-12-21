@@ -179,6 +179,31 @@ function Service:prepareBind(p,args)
         x=selected.x,y=selected.y,z=selected.z,at=self.host.now()}
     return token
 end
+-- A tail action may only watch a stationary body while the hitch is moving.
+-- Traverse both directions, including empty joints, stopping at the tractor.
+local function detachDenied(service,link)
+    local pending={link.a,link.b}
+    local seen={}
+    while #pending>0 do
+        local e=table.remove(pending)
+        if e.kind=='vehicle' then
+            local v=service.host.vehicle(e)
+            if not v then return 'vehicle unavailable' end
+            if math.abs(v:getCurrentSpeedKmHour())>1 then return 'stop vehicle' end
+        elseif e.kind=='body' or e.kind=='joint' then
+            local name=e.kind..':'..e.key
+            if not seen[name] then
+                seen[name]=true
+                for _,edge in ipairs(service.index.nodes[name].edges) do
+                    local other=service.index.nodes[edge.other]
+                    if other.kind=='vehicle' or other.kind=='body' or other.kind=='joint' then
+                        pending[#pending+1]=other
+                    end
+                end
+            end
+        end
+    end
+end
 function Service:command(p,args)
     if type(args)~='table' then return false,'invalid command' end
     local actor=self.host.actor(p);if not usable(actor) then return false,'leave vehicle or unavailable player' end
@@ -234,6 +259,7 @@ function Service:command(p,args)
         if self.host.ground then position=self.host.ground(position) end
         out,why=G.releaseEnd(graph,args.id,args.revision,side,position,actor.key,actor.allowOthers)
     elseif args.op=='release' then
+        local denied=detachDenied(self,link);if denied then return false,denied end
         if self.host.ground then position=self.host.ground(position) end
         if selected.kind=='body' then
             out,why=G.unloadBody(graph,selected.key,position,actor.key,actor.allowOthers)
@@ -277,6 +303,8 @@ function Service:command(p,args)
         out,why=G.remove(graph,args.id,args.revision,actor.key,actor.allowOthers)
         if not out then return false,why end
         local saved,failure=self:flush();if not saved then return false,failure end
+        -- flush can yield while another player starts driving.
+        local denied=detachDenied(self,link);if denied then return false,denied end
         local ok,problem=self.store.releaseLink(args.id,args.revision,self.host.inventory(p),self.host.transfer)
         self.graph=nil;self.dirty=false;self:refresh();return ok,problem
     else return false,'unknown command' end

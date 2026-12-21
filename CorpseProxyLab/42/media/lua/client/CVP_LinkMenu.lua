@@ -112,6 +112,7 @@ function Context:endMenu(parent,link,side,primary,choiceParent,choiceLabel,skipR
     local remove=self:option(parent,getText(removeKey),why,command('remove'),affected,vehicle,points,false)
     local remaining=link.allocation and #index.spools[link.equipment].ids-1 or 0
     Menu.hint(remove,remaining>0 and getText('IGUI_CVP_RemoveSharedHint',tostring(remaining))
+        or link.returning and getText('IGUI_CVP_ResumeReturnHint')
         or link.extension and getText('IGUI_CVP_RemoveExtendedHint') or getText('IGUI_CVP_LinkRemoveHint'))
     if link.material=='Base.Rope' and not link.extension then
         self:option(parent,getText('IGUI_CVP_LinkExtend'),editWhy or link.allocation and 'IGUI_CVP_SharedRopeExtend' or not World.towingEnabled() and 'IGUI_CVP_TowingDisabled'

@@ -43,6 +43,8 @@
   "IGUI_CVP_LinkRemoveHint": "Desata ambos extremos y devuelve el material al inventario.",
   "IGUI_CVP_LinkExtend": "Alargar con una segunda cuerda (+12 m)",
   "IGUI_CVP_LinkExtendLimit": "Solo se puede añadir una cuerda extra a otra cuerda.",
+  "IGUI_CVP_PartialReturn": "Se confirmó la devolución de 1 de 2 cuerdas. Vuelve a retirar el tramo.",
+  "IGUI_CVP_ResumeReturnHint": "Completa la devolución sin repetir la entrega de la cuerda ya devuelta.",
   "IGUI_CVP_LinkReturnPending": "Devolución iniciada; retira toda la conexión para terminar.",
   "IGUI_CVP_LinkSection": "%1 — conexión %2",
   "IGUI_CVP_LinkBindBody": "Atar el extremo en la mano al cuerpo",

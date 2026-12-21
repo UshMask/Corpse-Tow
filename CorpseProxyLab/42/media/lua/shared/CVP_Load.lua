@@ -1,7 +1,7 @@
 local Load={}
 local massSerial=0
 local velocity
--- Build 42.21: BaseVehicle drains this queue into force * 30 for ONE
+-- Build 42.23.0: BaseVehicle drains this queue into force * 30 for ONE
 -- WorldSimulation step (0.01 s), so a queued amount delivers amount * 0.3 Ns.
 -- Convert our time-integrated resistance into the native queue's units.
 local nativeImpulseScale=30*0.01
