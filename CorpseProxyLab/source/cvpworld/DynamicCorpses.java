@@ -2,7 +2,6 @@ package cvpworld;
 
 import java.lang.reflect.Field;
 import me.zed_0xff.zombie_buddy.Exposer.LuaClass;
-import zombie.core.PerformanceSettings;
 import zombie.debug.DebugOptions;
 
 /** Reuse B42's native world-corpse pass, never create a second renderer. */
@@ -13,7 +12,7 @@ public final class DynamicCorpses {
     private static Field viewpoint;
     private DynamicCorpses() {}
     public static boolean canSkipMoveInvalidation() {
-        if(!enabled || zombie.network.GameServer.server || !PerformanceSettings.fboRenderChunk
+        if(!enabled || zombie.network.GameServer.server || !ChunkRendering.enabled()
                 || DebugOptions.instance.fboRenderChunk.corpsesInChunkTexture.getValue()) return false;
         // Detect the camera independently of our optional adapter: adapter failure must
         // never suppress Viewpoint's chunk mutation notifications.

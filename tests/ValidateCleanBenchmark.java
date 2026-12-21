@@ -28,7 +28,6 @@ public class ValidateCleanBenchmark {
         long start=ProcessHandle.current().info().startInstant().orElseThrow().toEpochMilli();
         if(!BenchmarkNative.ownerAlive(pid,start) || BenchmarkNative.ownerAlive(pid,start-1000)
             || BenchmarkNative.ownerAlive(Long.MAX_VALUE,start)) throw new AssertionError("owner identity");
-        zombie.core.random.RandStandard.INSTANCE.init();
         IsoWorld.instance.setWorld("PZT_VehicleLab");IsoWorld.instance.setMap("PZT_ProvingGround");
         System.clearProperty("pztest.control");check(false);
         System.setProperty("pztest.control","true");check(true);

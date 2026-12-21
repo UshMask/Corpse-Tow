@@ -13,7 +13,8 @@ public class ValidateLua {
         // Quick Test uses -debug: its compiler records all locals per function
         // in a fixed array, including locals from scopes that have already ended.
         zombie.core.Core.debug = true;
-        for (String root : new String[]{"CorpseProxyLab", "CorpseProxyViewpoint", "CVPAgent", "tools/pz-test/mod", "tools/quick-test", "tests/scenarios"}) {
+        String[] roots = args.length == 0 ? new String[]{"CorpseProxyLab", "CorpseProxyViewpoint", "CVPAgent", "tools/pz-test/mod", "tools/quick-test", "tests/scenarios"} : args;
+        for (String root : roots) {
             try (var files = Files.walk(Path.of(root))) {
                 for (Path file : files.filter(p -> p.toString().endsWith(".lua")).sorted().toList()) {
                     try {

@@ -69,7 +69,7 @@ public final class ValidateSaveUpgrade {
                 && copy.getContainer()==null && copy.getWorldItem()==null,"rewritten native item state lost");
             rewritten=ItemCodec.encode(copy);
         }
-        for(int v:new int[]{-1,0,248,250,252,Integer.MAX_VALUE})
+        for(int v:new int[]{-1,0,248,250,252,254,Integer.MAX_VALUE})
             rejects(IllegalArgumentException.class,()->ItemCodec.decode(version(genuine,v),target("Rope",registry)));
         rejects(IllegalArgumentException.class,()->ItemCodec.decode("CVPITEM2"+genuine.substring(8),target("Rope",registry)));
         rejects(IllegalArgumentException.class,()->ItemCodec.decode(genuine.replace(":Base.Rope:",":Base.Pen:"),target("Rope",registry)));
@@ -112,10 +112,11 @@ public final class ValidateSaveUpgrade {
     }
     static void ledgerTests(Path directory,String genuine) throws Exception {
         var fs=ZomboidFileSystem.instance;var core=Core.getInstance();
-        String cache=fs.getCacheDir(),world=Core.gameSaveWorld;Thread main=GameServer.mainThread;
+        String cache=fs.getCacheDir(),world=Core.gameSaveWorld();Thread main=GameServer.mainThread;
         boolean noSave=core.isNoSave();
         try {
-            fs.setCacheDir(directory.toString());Core.gameSaveWorld="synthetic-upgrade";
+            fs.setCacheDir(directory.toString());Core.gameSaveWorld("synthetic-upgrade");
+            require("synthetic-upgrade".equals(EquipmentPersistence.saveWorldName()),"wrong MP save world key");
             GameServer.mainThread=Thread.currentThread();core.setNoSave(false);
             Path save=Path.of(fs.getCurrentSaveDir()).toAbsolutePath().normalize();
             require(save.startsWith(directory),"isolated save escaped test scope");Files.createDirectories(save);
@@ -159,7 +160,7 @@ public final class ValidateSaveUpgrade {
             require(genuine.equals(row.rawget("payload")),"ledger rewrite mutated stored item payload");
             ItemCodec.decode((String)row.rawget("payload"),target("Rope",registry(genuine)));
             require(Arrays.equals(old,Files.readAllBytes(original)),"synthetic source changed");
-            for(int v:new int[]{-1,0,248,250,252,Integer.MAX_VALUE}) {
+            for(int v:new int[]{-1,0,248,250,252,254,Integer.MAX_VALUE}) {
                 byte[] unsupported=syntheticFrame(data,v);Files.write(file,unsupported);
                 var rejected=EquipmentPersistence.readEnvelope();
                 require("unsupported".equals(rejected.rawget("status")) && rejected.rawget("recovered")==null,"unknown version recovered/reset");
@@ -179,7 +180,7 @@ public final class ValidateSaveUpgrade {
             require(Arrays.equals(old,Files.readAllBytes(original)),"source changed after rejection tests");
             System.out.println("PASS SYNTHETIC249 ledger read -> rewrite current -> reload; immutable original; unknown/future/corrupt/truncated/trailing rejected");
         } finally {
-            fs.setCacheDir(cache);Core.gameSaveWorld=world;GameServer.mainThread=main;core.setNoSave(noSave);SkeletonLifetime.install(null);
+            fs.setCacheDir(cache);Core.gameSaveWorld(world);GameServer.mainThread=main;core.setNoSave(noSave);SkeletonLifetime.install(null);
         }
     }
     static void same(Object expected,Object actual) {
@@ -192,23 +193,27 @@ public final class ValidateSaveUpgrade {
     }
     // Optional genuine full ledger. Only a copy in the isolated test directory is
     // rewritten; its graph and every nested item payload must survive unchanged.
-    static void historicalLedger(Path directory,Path original) throws Exception {
+    static void historicalLedger(Path directory,Path original,boolean genuine) throws Exception {
         byte[] before=Files.readAllBytes(original);
-        require(ByteBuffer.wrap(before).getInt(6)==249,"historical ledger must be249");
+        int stored=ByteBuffer.wrap(before).getInt(6);
+        require(stored==249 || stored==251,"expected a historical 249 or 251 ledger");
         Path file=directory.resolve("CVPEquipment.bin");Files.copy(original,file);
         KahluaTable data=EquipmentPersistence.readFile(file);
         require(Arrays.equals(before,Files.readAllBytes(file)),"historical read changed clone");
-        Path backup=file.resolveSibling("CVPEquipment.bin.world-249."
+        Path backup=file.resolveSibling("CVPEquipment.bin.world-"+stored+"."
             +HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(before))+".bak");
         require(Arrays.equals(before,Files.readAllBytes(backup)),"historical backup changed bytes");
         int count=decodeItems(data);
+        require(count>0,"historical ledger has no item snapshots");
         EquipmentPersistence.writeFile(file,data,(a,b)->Files.move(a,b,
             java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING));
-        require(ByteBuffer.wrap(Files.readAllBytes(file)).getInt(6)==251,"historical clone not saved current");
-        same(data,EquipmentPersistence.readFile(file));
+        require(ByteBuffer.wrap(Files.readAllBytes(file)).getInt(6)==IsoWorld.getWorldVersion(),"historical clone not saved current");
+        var current=EquipmentPersistence.readFile(file);
+        same(data,current);
+        require(decodeItems(current)==count,"rewritten ledger lost a snapshot");
         require(Arrays.equals(before,Files.readAllBytes(original)),"historical original changed");
         require(Arrays.equals(before,Files.readAllBytes(backup)),"historical backup changed after write");
-        System.out.println("PASS genuine ledger SHA256="+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(before))
+        System.out.println("PASS "+(genuine?"genuine":"synthetic mixed")+" ledger "+stored+" -> "+IsoWorld.getWorldVersion()+" SHA256="+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(before))
             +" bytes="+before.length+" decodedItems="+count+" graphAndAllValuesEqual=true backupExact=true originalUnchanged=true");
     }
     static int decodeItems(KahluaTable data) throws Exception {
@@ -225,15 +230,32 @@ public final class ValidateSaveUpgrade {
         return count;
     }
     public static void main(String[] args) throws Exception {
-        require(IsoWorld.getWorldVersion()==251,"upgrade proof is pinned to installed251; review native compatibility before widening");
-        LuaManager.platform=new J2SEPlatform();LuaManager.env=table();zombie.core.random.RandStandard.INSTANCE.init();GameServer.server=true;GameClient.client=false;
+        require(IsoWorld.getWorldVersion()==253,"native compatibility proof targets 42.23 world 253");
+        for(int current:new int[]{249,250,251,252,253,254}) for(int stored=248;stored<=255;stored++) {
+            boolean allowed=stored==current || (stored==249 && (current==251 || current==253))
+                || (stored==251 && current==253);
+            require(ItemCodec.readableWorldVersion(stored,current)==allowed,"bad migration "+stored+" -> "+current);
+        }
+        LuaManager.platform=new J2SEPlatform();LuaManager.env=table();GameServer.server=true;GameClient.client=false;
         Path fixture=Path.of(args.length==0?"tests/fixtures/save_upgrade/rope-249.txt":args[0]);byte[] original=Files.readAllBytes(fixture);
         String genuine=new String(original,StandardCharsets.UTF_8).strip();itemTests(genuine);
         Path home=Path.of(System.getProperty("user.home")).toRealPath();Path directory=Files.createTempDirectory(home,"cvp-save-upgrade-").toRealPath();
         require(directory.startsWith(home) && !directory.equals(home),"unsafe test directory");
         try {
             ledgerTests(directory,genuine);
-            for(int i=1;i<args.length;i++) historicalLedger(Files.createDirectory(directory.resolve("historical-"+i)),Path.of(args[i]));
+            String rope251=Files.readString(fixture.resolveSibling("rope-251.txt")).strip();
+            require(rope251.startsWith("CVPITEM1:251:919282147:Base.Rope:8566cbab9fb336d7b53b721e98a8e2eaad896b6902fc3656098fe288f45f8006:"),"wrong 251 fixture");
+            var item251=ItemCodec.decode(rope251,target("Rope",registry(rope251)));
+            require(item251.getID()==919282147 && item251.getCondition()==10,"251 identity/condition changed");
+            String encoded=ItemCodec.encode(item251);
+            require(encoded.startsWith("CVPITEM1:253:919282147:Base.Rope:"),"251 item not rewritten to 253");
+            require(ItemCodec.decode(encoded,target("Rope",registry(encoded))).getID()==919282147,"251 item reload failed");
+            // A 42.22 save can contain both an untouched 42.21 item and a new 42.22 item.
+            Path mixed=directory.resolve("mixed-251.bin");
+            Files.write(mixed,syntheticFrame(table("version",3.0,"rows",table(
+                "first",table("payload",genuine),"next",table("payload",rope251))),251));
+            historicalLedger(Files.createDirectory(directory.resolve("mixed")),mixed,false);
+            for(int i=1;i<args.length;i++) historicalLedger(Files.createDirectory(directory.resolve("historical-"+i)),Path.of(args[i]),true);
             require(Arrays.equals(original,Files.readAllBytes(fixture)),"genuine fixture changed");
         }
         finally {

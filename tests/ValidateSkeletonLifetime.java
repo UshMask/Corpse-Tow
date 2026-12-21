@@ -61,13 +61,13 @@ public class ValidateSkeletonLifetime {
     }
     static void ledgerBootstrap(IsoDeadBody body) throws Exception {
         var fs=zombie.ZomboidFileSystem.instance;var core=zombie.core.Core.getInstance();
-        String previousCache=fs.getCacheDir(),previousWorld=zombie.core.Core.gameSaveWorld;
+        String previousCache=fs.getCacheDir(),previousWorld=zombie.core.Core.gameSaveWorld();
         Thread previousThread=GameServer.mainThread;boolean previousNoSave=core.isNoSave();
         Path home=Path.of(System.getProperty("user.home")).toRealPath();
         Path directory=Files.createTempDirectory(home,"skeleton-clock-").toRealPath();
         if(!directory.startsWith(home) || directory.equals(home)) throw new AssertionError("invalid isolated directory");
         try {
-            fs.setCacheDir(directory.toString());zombie.core.Core.gameSaveWorld="first";
+            fs.setCacheDir(directory.toString());zombie.core.Core.gameSaveWorld("first");
             GameServer.mainThread=Thread.currentThread();core.setNoSave(false);
             Path world=Path.of(fs.getCurrentSaveDir()).toAbsolutePath().normalize();
             if(!world.startsWith(directory.toAbsolutePath().normalize())) throw new AssertionError("test escaped isolated home");
@@ -98,7 +98,7 @@ public class ValidateSkeletonLifetime {
             equal(body.getDeathTime(),0);
             if(SkeletonLifetime.retire(body,"wrong")) throw new AssertionError("wrong epoch acknowledged");
             if(!SkeletonLifetime.retire(body,"durable")) throw new AssertionError("unbound clock not acknowledged");
-            zombie.core.Core.gameSaveWorld="second";world=Path.of(fs.getCurrentSaveDir());Files.createDirectories(world);
+            zombie.core.Core.gameSaveWorld("second");world=Path.of(fs.getCurrentSaveDir());Files.createDirectories(world);
             body.getModData().rawset("CVPSkeletonRemoval",null);
             PatchSkeletonUpdate.enter();
             try {PatchSkeletonRotting.exit(body,200,30);equal(body.getDeathTime(),0);}
@@ -106,15 +106,19 @@ public class ValidateSkeletonLifetime {
             if(body.getModData().rawget("CVPSkeletonRemoval")!=null) throw new AssertionError("clock leaked into another world");
             System.out.println("PASS native graph clock bootstrap before Lua, atomic clock validation, retirement and world isolation");
         } finally {
-            fs.setCacheDir(previousCache);zombie.core.Core.gameSaveWorld=previousWorld;GameServer.mainThread=previousThread;core.setNoSave(previousNoSave);
+            fs.setCacheDir(previousCache);zombie.core.Core.gameSaveWorld(previousWorld);GameServer.mainThread=previousThread;core.setNoSave(previousNoSave);
             SkeletonLifetime.install(null);
             try(var files=Files.walk(directory)) {for(Path path:files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);}
         }
     }
     public static void main(String[] args) throws Exception {
         LuaManager.platform=new J2SEPlatform();LuaManager.env=table();
-        zombie.core.random.RandStandard.INSTANCE.init();GameServer.server=true;
-        zombie.ZomboidFileSystem.instance.base.set(new java.io.File(System.getProperty("user.home")));
+        GameServer.server=true;
+        // 42.23 resolves sandbox defaults relative to the initialized media root.
+        LuaManager.thread=new se.krka.kahlua.vm.KahluaThread(LuaManager.platform,LuaManager.env);
+        LuaManager.thread.debugOwnerThread=Thread.currentThread();
+        LuaManager.debugthread=LuaManager.thread;
+        zombie.ZomboidFileSystem.instance.init();
         zombie.SandboxOptions.instance.hoursForCorpseRemoval.setValue(90);
         SkeletonLifetime.install(null);
         graphClocks();

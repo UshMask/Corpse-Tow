@@ -14,7 +14,6 @@ import zombie.network.GameClient;
 
 public class ValidateBodyWear {
     public static void main(String[] args) throws Exception {
-        zombie.core.random.RandStandard.INSTANCE.init();
         LuaManager.platform=new se.krka.kahlua.j2se.J2SEPlatform();LuaManager.env=LuaManager.platform.newTable();
         LuaManager.exposer=new LuaManager.Exposer(new KahluaConverterManager(),LuaManager.platform,LuaManager.env);
         String name=BodyWearNative.class.getAnnotation(Exposer.LuaClass.class).name();

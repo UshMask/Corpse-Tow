@@ -1,8 +1,15 @@
 # Corpse Tow — changelog
 
-English player-facing release history. Entries below retain their original publication order. Release archives in `releases/` are historical evidence and are not rewritten.
+English player-facing release history. The current local candidate is listed first.
 
-## Corpse Tow 0.8.3
+## Corpse Tow 0.8.4 — unpublished candidate, 21 Dec 2026
+
+- Updated rope and body rendering for Project Zomboid 42.23.0, including optional Viewpoint support.
+- Restored reading of saved towing equipment from world formats 249 and 251 on 253. The old journal is backed up before the next save.
+- Updated multiplayer save checks and body decoding for the new game build. Protocol 14 is unchanged. Keep the server and clients on matching game and mod builds.
+- In-game single-player and multiplayer checks are pending. See the [compatibility notes](docs/COMPATIBILITY_42_23.md).
+
+## Corpse Tow 0.8.3 — published 21 Nov 2026
 
 - The vehicle's nearby-body actions check from the end of the current train for the next body within the remaining rope length. New trains still start near the vehicle, and the menu previews bodies that can fit.
 - The standard action starts a separate train when another rope is needed. The long-line action can use a spare rope to extend the current train.
@@ -12,7 +19,7 @@ English player-facing release history. Entries below retain their original publi
 
 - Restored saved towing equipment after updating to Build 42.22.2. Older equipment journals are backed up before replacement.
 
-## Corpse Tow 0.8.1 — prepared, not published
+## Corpse Tow 0.8.1 — published 9 Nov 2026
 
 - Added Spanish translations for Spain, Mexico and Chile, including menu text and world settings.
 - Fixed percent formatting in the Spanish carcass-wear description.

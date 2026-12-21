@@ -3,7 +3,6 @@ package cvpworld;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.instruction.InvokeInstruction;
 import zombie.core.Core;
-import zombie.core.PerformanceSettings;
 import zombie.debug.DebugOptions;
 import zombie.iso.fboRenderChunk.FBORenderCell;
 import zombie.iso.objects.IsoDeadBody;
@@ -16,12 +15,11 @@ public class ValidateDynamicCorpses {
             check(!DynamicCorpses.canSkipMoveInvalidation(),"explicit false must disable prototype");
             System.out.println("PASS dynamic corpse prototype explicitly disabled");return;
         }
-        zombie.core.random.RandStandard.INSTANCE.init();
-        zombie.core.random.RandStandard.INSTANCE.init();
         boolean present=args[0].equals("present");
         var option=DebugOptions.instance.fboRenderChunk.corpsesInChunkTexture;
         check(!option.getDefaultValue() && option.isDebugOnly(),"B42 default corpse rendering changed");
-        Core.debug=false;option.setValue(true);PerformanceSettings.fboRenderChunk=true;
+        Core.debug=false;option.setValue(true);
+        check(ChunkRendering.enabled(),"42.23 must render through FBORenderCell");
         check(!option.getValue(),"non-debug must use native default");
         java.lang.reflect.Field camera=null;
         if(present) {camera=Class.forName("viewpoint.core.View").getField("enabled");camera.setBoolean(null,false);}
@@ -32,9 +30,9 @@ public class ValidateDynamicCorpses {
                 camera.setBoolean(null,false);check(DynamicCorpses.canSkipMoveInvalidation(),"return to isometry");
             }
             Core.debug=true;check(!DynamicCorpses.canSkipMoveInvalidation(),"baked mode lost invalidation");
+            check(!BodyPresentation.stockSupported(),"baked corpse offsets enabled");
             option.setValue(false);check(DynamicCorpses.canSkipMoveInvalidation(),"native uncached mode");
-            PerformanceSettings.fboRenderChunk=false;check(!DynamicCorpses.canSkipMoveInvalidation(),"unsupported renderer");
-            PerformanceSettings.fboRenderChunk=true;
+            check(BodyPresentation.stockSupported(),"uncached corpse offsets unavailable");
             zombie.network.GameServer.server=true;check(!DynamicCorpses.canSkipMoveInvalidation(),"server fallback");
             zombie.network.GameServer.server=false;zombie.network.GameClient.client=true;
             check(DynamicCorpses.canSkipMoveInvalidation(),"MP client world rendering");

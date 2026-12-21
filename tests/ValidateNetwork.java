@@ -23,7 +23,7 @@ public class ValidateNetwork {
         throw new AssertionError("invalid operation accepted");
     }
     public static void main(String[] args) throws Exception {
-        zombie.core.random.RandStandard.INSTANCE.init();GameServer.server=true;
+        GameServer.server=true;
         LuaManager.platform=new se.krka.kahlua.j2se.J2SEPlatform();LuaManager.env=LuaManager.platform.newTable();
         var body=new IsoDeadBody((IsoCell)null);
         Field visual=IsoDeadBody.class.getDeclaredField("baseVisual");visual.setAccessible(true);visual.set(body,new HumanVisual(body));

@@ -198,7 +198,6 @@ public class ValidateVehicleAuthority {
     }
 
     public static void main(String[] args) throws Exception {
-        zombie.core.random.RandStandard.INSTANCE.init();
         unsafe=(Unsafe)field(Unsafe.class,"theUnsafe").get(null);
         boolean client=GameClient.client,server=GameServer.server;
         IsoPlayer previous=IsoPlayer.getInstance();UdpConnection connection=GameClient.connection;

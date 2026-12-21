@@ -3,7 +3,6 @@ package cvpworld;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 import zombie.IndieGL;
-import zombie.core.PerformanceSettings;
 import zombie.core.skinnedmodel.model.Model;
 import zombie.core.skinnedmodel.model.VertexBufferObject;
 import zombie.core.textures.Texture;
@@ -35,7 +34,7 @@ final class StockRopeDraw {
             if(!texture.getTextureId().hasMipMaps()) GL11.glBlendFunc(GL11.GL_SRC_ALPHA,GL11.GL_ONE_MINUS_SRC_ALPHA);
             shader.setTexture(texture,"Texture",0);
             shader.setDepthBias(0);
-            shader.setTargetDepth(targetDepth(depth,VertexBufferObject.getDepthValueAt(0,0,0),PerformanceSettings.fboRenderChunk));
+            shader.setTargetDepth(targetDepth(depth,VertexBufferObject.getDepthValueAt(0,0,0),ChunkRendering.enabled()));
             shader.setLightingAmount(1);shader.setHueShift(0);
             shader.setTint(1,selected?.85f:1,selected?.3f:1);shader.setAlpha(1);
             boolean unlit=DebugOptions.instance.fboRenderChunk.nolighting.getValue();

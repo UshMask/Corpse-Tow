@@ -2,23 +2,29 @@
 
 Краткая карта ответственности для участков, где ошибка приводит к потере или
 дублированию исходного предмета. Полное поведение мода — в
-[README мода](../CorpseProxyLab/README.md), проверки и команды — в
+[README мода](../README.md), проверки и команды — в
 [docs/DEVELOPMENT.md](DEVELOPMENT.md).
 
-## Проверенные версии
+## Версии для 0.8.4
 
 | Компонент | Версия / условие |
 |---|---|
-| Project Zomboid | Build 42.21 (`versionMin=42.21`) |
-| ZombieBuddy | 2.0.0+, Java-агент на сервере и клиентах; JAR мода собран JDK 25 |
+| Project Zomboid | Build 42.23.0, формат 253. В метаданных сохранён `versionMin=42.21` |
+| ZombieBuddy | 2.3.4 при проверке, минимум в метаданных 2.0.0. Агент нужен на сервере и клиентах. Сборка JDK 25 |
 | Схема графа | `version=1` |
 | Журнал оборудования | store `version=2` (старый) и `version=3`; файл `CVPEquipment.bin`, формат `CVPEQ1` |
 | Сетевой протокол | 14 (`CVP_LinkWire.version`); сервер и клиенты обновляются одновременно |
-| Lua | Kahlua B42.21; автономные тесты — Lupa/Lua 5.1 |
+| Lua | Kahlua 42.23.0, 57 файлов. Автономные тесты используют Lupa/Lua 5.1 |
 
 Смена схемы журнала или протокола требует отдельного обновления обеих сторон.
 Совпадение номера протокола не доказывает совместимость разных альфа-сборок:
 Lua и JAR должны быть из одного комплекта, Lua checksum включён.
+
+## Версия мира и версия предмета
+
+Нативная версия мира не зависит от схемы графа и версии протокола. Заголовок `CVPEQ1` и вложенные записи `CVPITEM1` читаются каждый по своей версии. Разрешены совпадение с текущей версией и переходы 249 → 251, 249 → 253, 251 → 253. При успешном чтении старого журнала его исходные байты сохраняются до следующей штатной записи. Несовпадение резервной копии блокирует загрузку.
+
+При сверке MP-игрока мир берётся через `Core.gameSaveWorld()`. Декодирование сетевого тела использует версию запущенной игры. Смешанные сборки клиентов и сервера не поддерживаются. См. [миграцию и проверку на копиях](COMPATIBILITY_42_23.md).
 
 ## Кто владеет исходным предметом
 
@@ -122,7 +128,7 @@ Lua и JAR должны быть из одного комплекта, Lua check
 
 ```lua
 -- совместимо
-{ok=true, status='ok', ledgerFormat='CVPEQ1', worldVersion=251,
+{ok=true, status='ok', ledgerFormat='CVPEQ1', worldVersion=253,
  features={bridge=true, ledger=true, playerCheckpointMp=true,
            playerCheckpointSp=true, squareCheckpointMp=true,
            squareCheckpointSp=true, skeletonLifetime=true, worldVersion=true}}
@@ -131,7 +137,7 @@ Lua и JAR должны быть из одного комплекта, Lua check
 {ok=false, status='incompatible',
  reason='squareCheckpointMp: missing field zombie.network.ServerChunkLoader.threadSave (NoSuchFieldException ...)',
  missing={'squareCheckpointMp: ...', '...'}, -- все найденные пропуски
- ledgerFormat='CVPEQ1', worldVersion=251, features={...=false для сбойных групп}}
+ ledgerFormat='CVPEQ1', worldVersion=253, features={...=false для сбойных групп}}
 ```
 
 | Группа `features` | Что именно проверяется |
@@ -143,7 +149,7 @@ Lua и JAR должны быть из одного комплекта, Lua check
 | `squareCheckpointMp` | `ServerMap$ServerCell.chunkLoader.threadSave` (+ `toThread`/`fromThread`); `ServerChunkLoader$SaveLoadedTask(ServerChunkLoader,ClientChunkRequest,ClientChunkRequest$Chunk)`; `ClientChunkRequest()`/`getChunk()`/`getByteBuffer(Chunk)`; `ClientChunkRequest$Chunk.wx/wy/bb` |
 | `squareCheckpointSp` | `ChunkSaveWorker$QueuedSave(IsoChunk,boolean)` + `allocBuffer()`/`crc`/`byteBuffer`/`chunk`; `ChunkSaveWorker.instance`/`toSaveQueue` |
 | `skeletonLifetime` | `SkeletonLifetime.install(KahluaTable)`, `installClocks(Map)`, `readClocks(KahluaTable)` |
-| `worldVersion` | `IsoWorld.getWorldVersion()` вызывается; значение только для диагностики (несовпадение версии самого журнала — отдельный исход чтения `unsupported`, файл не сбрасывается) |
+| `worldVersion` | `IsoWorld.getWorldVersion()` вызывается; значение только для диагностики (неподдерживаемая версия самого журнала — отдельный исход чтения `unsupported`, файл не сбрасывается) |
 
 Поведение при несовместимости:
 
@@ -159,9 +165,8 @@ Lua и JAR должны быть из одного комплекта, Lua check
   действует прежний контракт чтения (`readEnvelope`, иначе `read()`).
   Поставляемый JAR всегда содержит `capabilities()`.
 
-Проверено на фактически установленном `projectzomboid.jar` + ZombieBuddy:
-`capabilities()` → `status=ok`, все восемь групп `true`, `worldVersion=251`,
-`missing={}`. Недоступный элемент возвращается как
+В 42.23.0 проверка `ValidateEquipmentBridge` разрешила все восемь групп API,
+список отсутствующих элементов пуст. `ValidateSaveUpgrade` подтвердил версию 253. Недоступный элемент возвращается как
 `<группа>: missing field <класс>.<поле> (<исключение>)` — первая причина
 конкретна, полный список — в `missing`.
 

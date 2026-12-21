@@ -84,7 +84,9 @@ public final class NetworkBridge {
         if(!(object instanceof IsoDeadBody body)) throw new IllegalArgumentException("corpse expected");
         // loadFromRemoteBuffer also creates surrounding squares and swallows IO errors.
         // Decode the same native body payload without those world mutations.
-        body.load(reader.bb,IsoWorld.WorldVersion,false);
+        // Replicas are produced by a peer on the same game build. Do not
+        // inline the world version from the JAR used to compile this mod.
+        body.load(reader.bb,IsoWorld.getWorldVersion(),false);
         if(reader.bb.hasRemaining()) throw new IllegalArgumentException("trailing corpse bytes");
         if(!key.equals(id(body))) throw new IllegalArgumentException("corpse identity mismatch");
         return body;

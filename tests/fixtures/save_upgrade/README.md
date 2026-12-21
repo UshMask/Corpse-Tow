@@ -1,15 +1,14 @@
-# Save-upgrade fixture provenance and limits
+# Native save-upgrade fixtures
 
-[rope-249.txt](rope-249.txt) is the **unmodified first CVPITEM1 payload** extracted from a genuine historical equipment ledger, not a current item relabelled249. Its native20-byte frame hash is `ff231ee960e3c6eaa9d6c98cfe720be9b93ce58f5ad36fbf384e6a6ddf24f09b`; worldVersion249, itemID286250744, Base.Rope, historical registry1547. The original CVPEquipment.bin SHA-256 is `fedd13ad90434e66c637660564b7315c31191484de32f71dc7876268f0cbf957` (19,126 bytes, CVPEQ1/worldVersion249,24 embedded snapshots).
+These are unmodified `CVPITEM1` strings from isolated historical saves. Each contains a 20-byte native Base.Rope frame, registry 1547, condition 10. Only the item frames and numeric metadata are included. Whole journals can contain player identifiers and stay outside the repository.
 
-Original local provenance is the 2026-10-29 isolated MP prototype backup. Its report explicitly records B42.21 and its world dictionary log records MP072/worldVersion249. No original full ledger is committed: it may contain actor/player identifiers. This fixture contains only a20-byte native item frame (length, registry, native marker, numeric itemID and native flags/state), numeric snapshot ID/version/type and SHA-256/Base64 wrappers. Native249 load on installed251 was privacy-reviewed: default Rope/condition10, no custom player name or private credentials. A placeholder target may have constructor-generated `customName=Rope` moddata; that is not an identifying value from an original player.
+| Fixture | Source | Item ID | Native frame SHA-256 |
+|---|---|---:|---|
+| [rope-249.txt](rope-249.txt) | MP072 prototype backup, 42.21, 2026-10-29 | 286250744 | `ff231ee960e3c6eaa9d6c98cfe720be9b93ce58f5ad36fbf384e6a6ddf24f09b` |
+| [rope-251.txt](rope-251.txt) | 0.8.3 SP lab, 42.22.2, 2026-11-21 | 919282147 | `8566cbab9fb336d7b53b721e98a8e2eaad896b6902fc3656098fe288f45f8006` |
 
-[ValidateSaveUpgrade.java](../../ValidateSaveUpgrade.java) uses an **unowned native target seam**, just like the existing ValidateWorld codec test. It does not bootstrap a real WorldDictionary or ScriptManager, bypass a production registry guard, or establish live ownership transfer. The public Lua API still resolves the real save's registry through native factory/dictionary checks.
+The 249 journal was 19,126 bytes with 24 items, SHA-256 `fedd13ad90434e66c637660564b7315c31191484de32f71dc7876268f0cbf957`. The 251 journal was 2,339 bytes with one item, SHA-256 `f9b296cc995aedbb3726fe14db227106715c97f942e9deb81d239962eb4500d1`.
 
-The validator's ledger is **synthetic Kahlua data/framing** generated in the test and marked worldVersion249, with this genuine old item string nested in it. It verifies the249→251 allowlist, stored-version Kahlua loading, checksums/framing/refusal classes, immutable source, and rewrite-current/reload; it is NOT a genuine complete42.21 save or old-game-produced Kahlua payload. Separate local-only cloned real MP and manual ledgers were rejected before the fix; the narrow native item.load(...,249) proof consumed all24 original MP item frames on installed251. Full SP/MP save migration and registry/bootstrap behavior require a cloned in-game save test.
+[ValidateSaveUpgrade.java](../../ValidateSaveUpgrade.java) decodes into a prepared unowned target. Production code still requires native registry and factory checks. Live ownership and the full WorldDictionary need separate in-game verification.
 
-The supported migration pair is deliberately only249→251, plus exact current-version reads. Future/unknown older versions are not accepted by range. New writes always use the native current world version. Journal schema/protocol versions are unchanged.
-
-Successful old-version reads now preserve an exact, content-addressed `.world-249.<sha256>.bak` before normal writes can replace the original ledger. Backup failures block loading without resetting the source. The regression also tests repeated reads, backup collisions and failed replacement.
-
-Run `tools/check_save_upgrade.py` with installed game/JDK/dependency paths. Optional repeated `--ledger` arguments validate full genuine historical journals on temporary copies; these are not included in the repository.
+On 42.23.0 the validator builds synthetic Kahlua journals with a 249 header and a mixed 251 header containing both item versions. It checks read, exact backup, normal rewrite to 253, reload, invalid versions, corruption and failed writes. Full historical journals can be supplied as optional read-only inputs using repeated `--ledger` flags. The validator works on temporary copies. See [build commands](../../../docs/DEVELOPMENT.md) and [results](../../../docs/COMPATIBILITY_42_23.md).

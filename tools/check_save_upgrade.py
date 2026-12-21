@@ -1,4 +1,4 @@
-"""Native249 -> 251 ledger regression; no game/server startup or installation.
+"""Native 249/251 -> 253 ledger regression; no game/server startup or installation.
 
 Historical ledgers are optional, read-only inputs. The Java validator copies them
 into its isolated temporary save, checks migration, then removes only that copy.

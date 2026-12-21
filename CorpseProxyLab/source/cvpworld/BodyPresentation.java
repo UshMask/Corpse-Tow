@@ -12,7 +12,7 @@ public final class BodyPresentation {
     private static final ThreadLocal<double[]> scope=ThreadLocal.withInitial(()->new double[2]);
     public static String version(){return "1-shared-playback";}
     public static boolean stockSupported(){
-        return !zombie.core.PerformanceSettings.fboRenderChunk
+        return !ChunkRendering.enabled()
             || !zombie.debug.DebugOptions.instance.fboRenderChunk.corpsesInChunkTexture.getValue();
     }
     private static void set(IsoDeadBody body,double dx,double dy) {

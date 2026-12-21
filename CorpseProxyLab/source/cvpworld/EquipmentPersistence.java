@@ -114,6 +114,13 @@ public final class EquipmentPersistence {
         Thread expected=GameServer.server?GameServer.mainThread:GameWindow.gameThread;
         if(expected==null || Thread.currentThread()!=expected) throw new IllegalStateException("equipment persistence requires game main thread");
     }
+    // Match ServerPlayerDB's world key. Since 42.23 the field is private
+    // and the engine exposes the validated name through a public getter.
+    static String saveWorldName() throws ReflectiveOperationException {
+        try { return Core.gameSaveWorld(); }
+        catch(NoSuchMethodError legacy) { return (String)Core.class.getField("gameSaveWorld").get(null); }
+    }
+
     private static Path saveDir() throws IOException {
         Path path=Path.of(ZomboidFileSystem.instance.getCurrentSaveDir()).toAbsolutePath().normalize();
         if(!Files.isDirectory(path)) throw new IOException("save directory unavailable");
@@ -597,7 +604,7 @@ public final class EquipmentPersistence {
             expected=snapshot.clone();
             boolean steam=GameServer.coop && SteamUtils.isSteamModeEnabled();
             query="SELECT data,worldversion FROM networkPlayers WHERE "+(steam?"steamid":"username")+"=? AND world=? AND playerIndex=?";
-            keys=new Object[]{field(record,steam?"steamid":"username"),Core.gameSaveWorld,index};
+            keys=new Object[]{field(record,steam?"steamid":"username"),saveWorldName(),index};
             destination=queue(ServerPlayerDB.getInstance(),"charactersToSave");
             // B42.21 private API: index < 0 returns before any SQL/side effects.
             // A marker polled by the sole worker proves every earlier save has finished.

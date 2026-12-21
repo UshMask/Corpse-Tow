@@ -433,17 +433,21 @@ public class ValidateFreeRopeScene {
         FreeRopeScene.update("phase",points(0,0,0),false);
         int[] submissions={0};
         FreeRopeScene.setPerspective(()->{submissions[0]++;return true;});
-        boolean previous=zombie.core.PerformanceSettings.fboRenderChunk;
+        var cellType=zombie.iso.IsoCell.class;
+        var cell=ClassFile.of().parse(cellType.getResourceAsStream("IsoCell.class").readAllBytes());
+        int passes=0;
+        for(var method:cell.methods()) if(method.methodName().equalsString("render") && method.code().isPresent())
+            for(var instruction:method.code().get()) if(instruction instanceof InvokeInstruction call
+                    && call.owner().asInternalName().equals("zombie/iso/fboRenderChunk/FBORenderCell")
+                    && call.name().equalsString("renderInternal")) passes++;
+        if(passes!=1 || !ChunkRendering.enabled()) throw new AssertionError("42.23 chunk render path missing");
         try {
-            zombie.core.PerformanceSettings.fboRenderChunk=true;
             PatchFreeRopeFog.enter(zombie.iso.fboRenderChunk.FBORenderCell.instance);
             PatchFreeRopeScene.exit(null);
             if(submissions[0]!=1) throw new AssertionError("FBO missing or double submission");
-            zombie.core.PerformanceSettings.fboRenderChunk=false;
-            PatchFreeRopeScene.exit(null);
-            if(submissions[0]!=2) throw new AssertionError("legacy fallback lost");
+            if(StockRopeDraw.targetDepth(.31f,.2f,false)!=.5f)
+                throw new AssertionError("legacy depth fallback lost");
         } finally {
-            zombie.core.PerformanceSettings.fboRenderChunk=previous;
             FreeRopeScene.setPerspective(()->false);FreeRopeScene.clear();
         }
     }
@@ -622,13 +626,13 @@ public static class ValidateStockRopeDraw {
         var batch=instrument(StockRopeDraw.class,"draw","(Lzombie/core/skinnedmodel/model/Model;Lzombie/core/textures/Texture;[Lorg/joml/Matrix4f;[F[F[FIFZ)V");
         Matrix4f[] matrices={new Matrix4f().translation(1,2,3),new Matrix4f().rotateY(.7f),new Matrix4f().scale(.3f,2,.1f)};
         float[] r={.1f,.1f,.9f},g={.2f,.2f,.8f},b={.3f,.3f,.7f};
-        boolean chunks=zombie.core.PerformanceSettings.fboRenderChunk;boolean debug=Core.debug;
+        boolean debug=Core.debug;
         var noLight=zombie.debug.DebugOptions.instance.fboRenderChunk.nolighting;boolean previous=noLight.getValue();
         try {
             Core.debug=true;
-            for(boolean fbo:new boolean[]{false,true}) for(boolean unlit:new boolean[]{false,true})
+            for(boolean unlit:new boolean[]{false,true})
             for(boolean selected:new boolean[]{false,true}) for(boolean mipmaps:new boolean[]{false,true}) {
-                zombie.core.PerformanceSettings.fboRenderChunk=fbo;noLight.setValue(unlit);mip=mipmaps;normalFlag=mipmaps;
+                noLight.setValue(unlit);mip=mipmaps;normalFlag=mipmaps;
                 reset();set(nativeDraw,"squareDepth",.31f);set(nativeDraw,"tintR",1f);
                 set(nativeDraw,"tintG",selected?.85f:1f);set(nativeDraw,"tintB",selected?.3f:1f);
                 for(int i=0;i<3;i++) {
@@ -653,7 +657,7 @@ public static class ValidateStockRopeDraw {
             try {skip.setValue(true);reset();batch.invoke(null,model,texture,matrices,r,g,b,3,.31f,false);
                 if(skip.getValue() && (starts!=0 || begins!=0)) throw new AssertionError("debug skip ignored");
             } finally {skip.setValue(oldSkip);}
-        } finally {Core.debug=debug;zombie.core.PerformanceSettings.fboRenderChunk=chunks;noLight.setValue(previous);}
+        } finally {Core.debug=debug;noLight.setValue(previous);}
         System.out.println("PASS batch/native draw equivalence: per-segment matrices/light/depth/blend, one shader pair, failure cleanup");
     }
 }

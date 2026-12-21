@@ -23,11 +23,14 @@ public final class ItemCodec {
 
     private ItemCodec() {}
 
-    // Native-load verified upgrade pair only. The decoder still receives the
-    // stored version; unknown older and future formats remain unsupported.
+    // A rewritten ledger can still contain snapshots from an earlier build.
+    // Always decode each frame with its own stored version, never a range.
     static boolean readableWorldVersion(int stored) {
-        int current=IsoWorld.getWorldVersion();
-        return stored==current || (stored==249 && current==251);
+        return readableWorldVersion(stored,IsoWorld.getWorldVersion());
+    }
+    static boolean readableWorldVersion(int stored,int current) {
+        return stored==current || (current==251 && stored==249)
+            || (current==253 && (stored==249 || stored==251));
     }
 
     private static void authority() {

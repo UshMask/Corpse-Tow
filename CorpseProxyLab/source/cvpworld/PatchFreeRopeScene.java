@@ -6,6 +6,6 @@ public class PatchFreeRopeScene {
     @Patch.OnEnter public static void enter() { FreeRopeScene.beginStock(); }
     @Patch.OnExit public static void exit(@Patch.This IsoCell cell) {
         // FBO submits ropes before its weather pass; retain the legacy renderer path.
-        if (!zombie.core.PerformanceSettings.fboRenderChunk) FreeRopeScene.stock(cell);
+        if (!ChunkRendering.enabled()) FreeRopeScene.stock(cell);
     }
 }

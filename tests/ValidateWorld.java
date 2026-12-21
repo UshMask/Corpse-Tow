@@ -65,9 +65,7 @@ public class ValidateWorld {
         body.setDir(zombie.iso.IsoDirections.N);
         var atlas=IsoDeadBody.class.getDeclaredField("atlasTex");atlas.setAccessible(true);
         Object image=unsafe.allocateInstance(atlas.getType());
-        boolean chunks=zombie.core.PerformanceSettings.fboRenderChunk;
-        zombie.core.PerformanceSettings.fboRenderChunk=false;
-        try {
+        {
             body.setForwardDirectionAngle(.1f);atlas.set(body,image);
             double computed=.1;
             if((double)body.getAngle()==computed) throw new AssertionError("fixture needs double/float mismatch");
@@ -110,7 +108,7 @@ public class ValidateWorld {
                 if(body.getAngle()!=to || (atlas.get(body)==image)!=oldKey.equals(newKey))
                     throw new AssertionError("atlas key/angle mismatch: "+from+" -> "+to);
             }
-        } finally {zombie.core.PerformanceSettings.fboRenderChunk=chunks;}
+        }
         System.out.println("PASS exact world angles and native atlas-key invalidation including direction, wrap and rollback");
     }
     static zombie.iso.IsoGridSquare readSquare(Unsafe unsafe) throws Exception {
@@ -230,7 +228,7 @@ public class ValidateWorld {
         } finally { global.remove(name);Files.deleteIfExists(file); }
     }
     static void validateItems() throws Exception {
-        zombie.core.random.RandStandard.INSTANCE.init();GameServer.server=true;
+        GameServer.server=true;
         LuaManager.platform=new J2SEPlatform();LuaManager.env=LuaManager.platform.newTable();
         int sequence=0;
         for(String type:new String[]{"Rope","HeavyChain","HeavyChain_Hook"}) {
@@ -328,12 +326,12 @@ public class ValidateWorld {
     }
     static void validateAsyncPersistence() throws Exception {
         var fs=zombie.ZomboidFileSystem.instance;var core=zombie.core.Core.getInstance();
-        String cache=fs.getCacheDir(),world=zombie.core.Core.gameSaveWorld;
+        String cache=fs.getCacheDir(),world=zombie.core.Core.gameSaveWorld();
         boolean server=GameServer.server,client=GameClient.client,noSave=core.isNoSave();
         Thread main=GameServer.mainThread;
         var directory=Files.createTempDirectory("cvp-async-save-");
         try {
-            fs.setCacheDir(directory.toString());zombie.core.Core.gameSaveWorld="async";
+            fs.setCacheDir(directory.toString());zombie.core.Core.gameSaveWorld("async");
             GameServer.server=true;GameClient.client=false;GameServer.mainThread=Thread.currentThread();core.setNoSave(false);
             var save=java.nio.file.Path.of(fs.getCurrentSaveDir());Files.createDirectories(save);
             var unsafeField=Unsafe.class.getDeclaredField("theUnsafe");unsafeField.setAccessible(true);
@@ -372,13 +370,13 @@ public class ValidateWorld {
             var temporary=save.resolve("CVPEquipment.bin.tmp");Files.createDirectory(temporary);Files.writeString(temporary.resolve("occupied"),"keep");
             var failed=EquipmentPersistence.writeAsync(data);rejects(()->finishJob(failed));
             if(!Arrays.equals(previous,Files.readAllBytes(save.resolve("CVPEquipment.bin")))) throw new AssertionError("failed write replaced ledger");
-            zombie.core.Core.gameSaveWorld="different";Files.createDirectories(java.nio.file.Path.of(fs.getCurrentSaveDir()));
+            zombie.core.Core.gameSaveWorld("different");Files.createDirectories(java.nio.file.Path.of(fs.getCurrentSaveDir()));
             rejects(()->EquipmentPersistence.result(write));
             // Verify names/signatures of the two completion hooks against this engine build.
             zombie.savefile.PlayerDB.class.getDeclaredMethod("releasePlayerData",Class.forName("zombie.savefile.PlayerDB$PlayerData"));
             Class.forName("zombie.network.ServerChunkLoader$SaveLoadedTask").getDeclaredMethod("release");
         } finally {
-            fs.setCacheDir(cache);zombie.core.Core.gameSaveWorld=world;GameServer.mainThread=main;
+            fs.setCacheDir(cache);zombie.core.Core.gameSaveWorld(world);GameServer.mainThread=main;
             GameServer.server=server;GameClient.client=client;core.setNoSave(noSave);
             try(var files=Files.walk(directory)) { for(var file:files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(file); }
         }
