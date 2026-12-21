@@ -7,7 +7,7 @@ English player-facing release history. The current local candidate is listed fir
 - Updated rope and body rendering for Project Zomboid 42.23.0, including optional Viewpoint support.
 - Restored reading of saved towing equipment from world formats 249 and 251 on 253. The old journal is backed up before the next save.
 - Updated multiplayer save checks and body decoding for the new game build. Protocol 14 is unchanged. Keep the server and clients on matching game and mod builds.
-- In-game single-player and multiplayer checks are pending. See the [compatibility notes](docs/COMPATIBILITY_42_23.md).
+- Existing saves loaded in single-player and on a local server with two clients. Two debug-client launches crashed in GLFW. See the [compatibility notes](docs/COMPATIBILITY_42_23.md).
 
 ## Corpse Tow 0.8.3 — published 21 Nov 2026
 
