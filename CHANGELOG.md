@@ -1,13 +1,15 @@
 # Corpse Tow — changelog
 
-English player-facing release history. The current local candidate is listed first.
+English player-facing release history. Latest release first.
 
-## Corpse Tow 0.8.4 — unpublished candidate, 21 Dec 2026
+## Corpse Tow 0.8.4 — published 21 Dec 2026
 
 - Updated rope and body rendering for Project Zomboid 42.23.0, including optional Viewpoint support.
 - Restored reading of saved towing equipment from world formats 249 and 251 on 253. The old journal is backed up before the next save.
 - Updated multiplayer save checks and body decoding for the new game build. Protocol 14 is unchanged. Keep the server and clients on matching game and mod builds.
-- Existing saves loaded in single-player and on a local server with two clients. Two debug-client launches crashed in GLFW. See the [compatibility notes](docs/COMPATIBILITY_42_23.md).
+- Detaching and dismantling now check vehicle speed through the whole train in single-player and on the server. Stop the vehicle first.
+- Ambiguous item transfers remain pending. A new message tells you when only one of two rope returns has been confirmed. Remove the section again to resume.
+- The final Lua changes were reviewed without gameplay tests. In the earlier compatibility build, existing saves loaded in single-player and on a local server with two clients. Two debug-client launches crashed in GLFW. See the [compatibility notes](docs/COMPATIBILITY_42_23.md).
 
 ## Corpse Tow 0.8.3 — published 21 Nov 2026
 
