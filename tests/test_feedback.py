@@ -54,21 +54,24 @@ class FeedbackTests(unittest.TestCase):
             local f=require 'CVP_Feedback';local mode=2;local draws={}
             PZAPI={ModOptions={getOptions=function() return {getOption=function()
                 return {getValue=function() return mode end} end} end}}
-            function getTextManager() return {DrawStringCentre=function(_,font,x,y,text) draws[#draws+1]=text end} end
+            function getTextManager() return {DrawStringCentre=function(_,font,x,y,text,r)
+                if r>0 then draws[#draws+1]={text=text,y=y} end -- ignore shadow
+            end} end
             UIFont={Small=1};IsoCamera={getScreenLeft=function() return 0 end,getScreenTop=function() return 0 end,
                 getScreenWidth=function() return 800 end,getScreenHeight=function() return 600 end}
             function getNumActivePlayers() return 1 end;function getSpecificPlayer() return player end
-            local t=f.begin(player,1);f.draw();assert(#draws==2)
+            local t=f.begin(player,1);f.draw();assert(#draws==1)
             f.progress(t,1);f.finish(t);draws={};f.draw();assert(#draws==0)
-            mode=1;f.draw();assert(#draws==2)
+            mode=1;f.draw();assert(#draws==1)
             mode=2
             for _,reason in ipairs({'IGUI_CVP_CancelledQueue','IGUI_CVP_LinkBlocked'}) do
                 t=f.begin(player,1);f.finish(t,reason);draws={};f.draw()
-                assert(#draws==2 and draws[1]:find(getText(reason),1,true))
+                assert(#draws==2 and draws[1].text==getText('IGUI_CVP_TieProgress','0','1'))
+                assert(draws[2].text==getText(reason) and draws[2].y>draws[1].y)
             end
             f.last={};draws={}
             f.wearNotice({stage=2,x=player:getX(),y=player:getY(),z=player:getZ()})
-            f.draw();assert(#draws==2)
+            f.draw();assert(#draws==1 and draws[1].text==getText('IGUI_CVP_WearGone','1'))
         ''')
 
     def test_wear_notice_nearby_aggregated_and_reset(self):

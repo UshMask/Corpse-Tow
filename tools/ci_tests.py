@@ -18,6 +18,7 @@ MODULES = (
     'test_link_runtime',
     'test_vehicle_transport',
     'test_link_menu_focus',
+    'test_feedback',
     'test_link_actions',
     'test_link_extension',
     'test_train_menu',
