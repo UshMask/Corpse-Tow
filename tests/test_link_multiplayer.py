@@ -228,6 +228,13 @@ class LinkMultiplayerTests(unittest.TestCase):
                 n.publish()
                 c.globals().player.x=s.eval('H.sample(S.graph.links[root].a).x')
                 c.globals().player.y=s.eval('H.sample(S.graph.links[root].a).y')
+                sent=[]
+                send=n.send
+                def record(packet):
+                    if packet['name'] in ('command','cancelRequest'):
+                        sent.append((packet['name'],packet['args']['request']))
+                    send(packet)
+                n.send=record
                 original=n.send if lost=='command' else n.receive
                 dropped=[]
                 def drop_once(packet):
@@ -247,7 +254,16 @@ class LinkMultiplayerTests(unittest.TestCase):
                 if lost=='all_results':c.execute("assert(not success and reason=='IGUI_CVP_ResultUnknown')")
                 else:c.execute('assert(success)')
                 s.execute('assert(calls==1 and not next(S.graph.links) and rope:getContainer()==storage and storage:getItems():size()==2)')
-                self.assertEqual(len(dropped),4 if lost=='all_results' else 1)
+                if lost=='all_results':
+                    # Timeout cancels the same request. The server replays its committed
+                    # result even for that late cancel, without running remove again.
+                    self.assertEqual(sent,[('command',1)]*4+[('cancelRequest',1)])
+                    self.assertEqual(len(dropped),len(sent))
+                    self.assertEqual(dropped[0]['args']['request'],1)
+                    self.assertTrue(dropped[0]['args']['ok'])
+                    self.assertTrue(all(packet==dropped[0] for packet in dropped))
+                else:
+                    self.assertEqual(len(dropped),1)
 
     def test_remote_motion_keeps_only_heartbeat_and_entering_range_sends_state(self):
         n=Network();s=n.server;s.execute('link(C,A,rope);player2.x=1000');n.publish()
