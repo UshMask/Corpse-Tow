@@ -13,7 +13,7 @@ from performance_jfr import record
 class JfrTests(unittest.TestCase):
     def exercise(self,body_error=False,start_error=False,stop_error=False,wrong_pid=False):
         with tempfile.TemporaryDirectory(prefix='jfr space ') as tmp:
-            root=Path(tmp);runtime=root/'client';runtime.mkdir();folder=root/'output';folder.mkdir()
+            root=Path(tmp).resolve();runtime=root/'client';runtime.mkdir();folder=root/'output';folder.mkdir()
             binary=root/'jdk/bin';binary.mkdir(parents=True)
             for name in ('jcmd.exe','jfr.exe','java.exe'):(binary/name).touch()
             (binary.parent/'lib/jfr').mkdir(parents=True)
