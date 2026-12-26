@@ -73,7 +73,9 @@ function Service:joinable(actor,e)
                 if not v then return 'vehicle unavailable' end
                 if math.abs(v:getCurrentSpeedKmHour())>1 then return 'stop vehicle' end
             elseif node then for _,edge in ipairs(node.edges) do
-                local owner=self.graph.links[edge.id].owner
+                local link=self.graph.links[edge.id]
+                if link.returning then return 'equipment return pending' end
+                local owner=link.owner
                 if not actor.allowOthers and owner~=actor.key and owner~='legacy:unowned' then return 'not owner' end
                 queue[#queue+1]=edge.other
             end end
@@ -105,6 +107,11 @@ function Service:prepare(p,target,gearID,shared,reuse,revision)
         end
         if not same then return nil,'invalid endpoint' end
     end
+    -- A body can be a new root or a tail. A second player may change
+    -- that role while we walk. Independent roots on a car remain valid.
+    local edges=e.kind=='body' and self.index.byBody[e.key] or nil
+    if edges and #edges>1 then return nil,'body branch' end
+    local source=edges and graph.links[edges[1].id]
     local token=self.host.uuid()
     local now=self.host.now();local batch=self.pending[actor.key]
     if not batch or now-batch.at>120000 then batch={items={}} end
@@ -113,6 +120,7 @@ function Service:prepare(p,target,gearID,shared,reuse,revision)
     local reference=G.copy(e)
     if e.kind=='body' then reference.native=target.native end
     batch.items[slot]={token=token,first=G.copy(e),reference=reference,gearID=gearID,slot=slot,
+        sourceID=source and source.id,sourceRevision=source and source.revision,
         shared=shared==true,equipment=equipment,reuse=reuse,revision=revision,owner=owner}
     batch.at=now;self.pending[actor.key]=batch
     return token,nil,G.copy(reference)
@@ -128,9 +136,18 @@ function Service:create(p,token,target)
     local graph,err=self:refresh();if not graph then return false,err end
     local a,why=self.host.resolve(prepared.reference,p);if not a then return false,why end
     if a.kind~=prepared.first.kind or a.key~=prepared.first.key or a.point~=prepared.first.point or G.actionMoved(a.kind,a,prepared.first) then return false,'first endpoint moved' end
+    if a.kind=='body' then
+        local edges=self.index.byBody[a.key]
+        local source=edges and graph.links[edges[1].id]
+        if (edges and #edges>1) or (source and source.id)~=prepared.sourceID
+            or (source and source.revision)~=prepared.sourceRevision then return false,'stale connection' end
+    end
     local b,reason=self.host.resolve(target,p);if not b then return false,reason end
     if not self:near(p,actor,b) then return false,'endpoint not reachable' end
     local denied=self:joinable(actor,a) or self:joinable(actor,b);if denied then return false,denied end
+    -- Automatic rope routes select loose bodies only. Manual connections
+    -- can still deliberately join two existing ends.
+    if prepared.shared and b.kind=='body' and self.index.byBody[b.key] then return false,'stale connection' end
     local item=not prepared.equipment and self.host.item(p,prepared.gearID)
     if prepared.equipment then
         local link=graph.links[prepared.reuse]
@@ -182,6 +199,7 @@ function Service:prepareBind(p,args)
     local link=type(args)=='table' and graph.links[args.id]
     if not link or link.revision~=args.revision then return nil,'stale connection' end
     local side=args.side;if side~='a' and side~='b' then return nil,'invalid endpoint' end
+    if link.owner~='legacy:unowned' and not actor.allowOthers and link.owner~=actor.key then return nil,'not owner' end
     local selected=link[side]
     if selected.kind~='ground' then return nil,'end not free' end
     local position,reason=self.host.actionSample(G.copy(selected))
@@ -354,6 +372,7 @@ function Service:disconnect(actorKey)
     self.bindVisits[actorKey]=nil
     if self.rewires then self.rewires[actorKey]=nil end
     local graph,err=self:refresh();if not graph then return false,err end
+    if not self.index.held[actorKey] then return true end
     local dropped,changed=G.dropHolders(graph,actorKey)
     if changed then return self:commit(dropped) end
     return true

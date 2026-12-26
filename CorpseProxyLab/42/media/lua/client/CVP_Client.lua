@@ -15,26 +15,11 @@ assert(type(View)=='table' and type(View.track)=='function','CVP_Viewpoint unava
 local state=CVPRuntime or {schema=4,authority=Authority.new(),dispatchers={},generation=0}
 assert(state.schema==4,'CVP runtime schema changed; reload the save')
 local authority=state.authority
-local ropeVersion,skeletonVersion
-local function nativeReason()
-    if not CVPBodyPresentation or CVPBodyPresentation.version()~='1-shared-playback'
-        or not CVPNetwork or not CVPWorldNative or not CVPItemNative or not CVPEquipmentPersistence
-        or not CVPFreeRopeScene or not CVPFreeRopeScene.version
-        or not CVPSkeletonNative or not CVPSkeletonNative.version then return 'IGUI_CVP_NativeUnavailable' end
-    if ropeVersion~=CVPFreeRopeScene.version then
-        if CVPFreeRopeScene.version()~='1-free-endpoints' then return 'IGUI_CVP_NativeUnavailable' end
-        ropeVersion=CVPFreeRopeScene.version
-    end
-    if skeletonVersion~=CVPSkeletonNative.version then
-        if CVPSkeletonNative.version()~='2-graph-clocks' then return 'IGUI_CVP_NativeUnavailable' end
-        skeletonVersion=CVPSkeletonNative.version
-    end
-end
 local api={host=authority.host}
 function api.graph() return authority.service.graph or G.empty() end
 function api.obstacle(id) return authority.simulation.obstacles[id] end
 function api.ready()
-    return nativeReason() or (not authority.started or state.error) and 'IGUI_CVP_Unavailable' or nil
+    return Menu.nativeReason(true) or (not authority.started or state.error) and 'IGUI_CVP_ActionFailed' or nil
 end
 function api.request(p,name,args,callback)
     local why=api.ready();if why then callback(false,nil,why);return end
@@ -111,21 +96,21 @@ local handlers={}
 function handlers.OnTick()
     local now=getTimestampMs();local dt=math.max(0,math.min((now-lastTick)/1000,.1));lastTick=now
     actions:update()
-    local missing=nativeReason();if missing then report(missing);return end
+    local missing=Menu.nativeReason(true);if missing then report(missing);return end
     local ok,err,points=authority:tick(players,dt,true);report(not ok and err or nil)
     if authority.started then
         local called,success,why=pcall(present,dt,points)
         local issue=not called and success or not success and why or nil
         if issue and issue~=state.visualError then print('[CVP] Presentation: '..tostring(issue)) end
         if issue then
-            if CVPBodyPresentation then CVPBodyPresentation.clear() end;authority.host.visualOffsets=nil;authority.host.visualJoints=nil;state.motionOrder=nil
+            if CVPBodyPresentation and CVPBodyPresentation.clear then CVPBodyPresentation.clear() end;authority.host.visualOffsets=nil;authority.host.visualJoints=nil;state.motionOrder=nil
         end
         state.visualError=issue
     end
 end
 function handlers.OnGameStart()
     View.clear();presentation:clear();state.tracked=nil;state.motionRows={};state.motionFrame=nil;state.motionOrder=nil
-    authority.host.visualOffsets=nil;authority.host.visualJoints=nil;if CVPBodyPresentation then CVPBodyPresentation.clear() end
+    authority.host.visualOffsets=nil;authority.host.visualJoints=nil;if CVPBodyPresentation and CVPBodyPresentation.clear then CVPBodyPresentation.clear() end
     lastTick=getTimestampMs()
     handlers.OnTick()
 end
@@ -136,12 +121,7 @@ function handlers.OnCVPVehicleRemoved(vehicle) authority:vehicleRemoved(vehicle)
 function handlers.OnFillWorldObjectContextMenu(id,context,objects,test)
     if test then return end
     local p=getSpecificPlayer(id);if not p or p:isDead() then return end
-    if api.ready() then
-        local opt=context:addOption(getText('IGUI_CVP_TowingMenu'),nil,nil)
-        require('CVP_Menu').reason(opt,getText(api.ready()));return
-    end
-    -- Refresh on user interaction as well as the bounded background discovery.
-    authority.host.discover();menu:fill(p,context,objects)
+    menu:fill(p,context,objects)
 end
 for name in pairs(handlers) do if not state.dispatchers[name] then
     local eventName=name

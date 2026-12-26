@@ -278,8 +278,8 @@ function G.unloadBody(graph,bodyKey,where,actor,allowOthers)
     if not position(where) then return nil,'invalid endpoint' end
     for _,edge in ipairs(edges) do
         local link=graph.links[edge.id]
-        local ok,err=editable(graph,link.id,link.revision,actor,allowOthers)
-        if not ok then return nil,err end
+        local denied=editDenied(link,link.revision,actor,allowOthers,false)
+        if denied then return nil,denied end
     end
     local out=copy(graph)
     local serial=graph.revision+1

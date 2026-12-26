@@ -60,8 +60,11 @@ class VehicleTransportTests(unittest.TestCase):
         l=environment();l.execute('''
             id=link(C,A,rope);R:vehicleRemoved(car)
             edit(id,'release','b') -- Changes revision while vehicle release is queued.
+            local latest=S.graph.links[id].a
+            latest.x=latest.x+.25
             assert(R:save())
             assert(S.graph.links[id].a.kind=='ground' and S.graph.links[id].b.kind=='ground')
+            assert(S.graph.links[id].a.x==latest.x)
             assert(E.get(S.graph.links[id].equipment)==rope);intact(body)
         ''')
 

@@ -178,6 +178,13 @@ class LinkServiceTests(unittest.TestCase):
             assert(S.graph.links[linkID].b.key=='B' and extra:getContainer()==source)
         ''')
 
+    def test_foreign_end_does_not_grant_visit_without_permission(self):
+        l=service();l.execute('''
+            create();other.others=false
+            local token,why=S:prepareBind(other,{id=linkID,revision=S.graph.links[linkID].revision,side='b',gear=43})
+            assert(not token and why=='not owner' and not S.bindVisits[other.key])
+        ''')
+
     def test_bind_visit_expires_clears_and_revalidates_gear(self):
         for invalidation in ('clock=30001', 'S:disconnect(player.key)',
                              "assert(S:tick({[linkID]={a=targets.A,b=ground(2)}},{}))",

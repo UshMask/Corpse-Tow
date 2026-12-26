@@ -5,6 +5,53 @@ from test_link_multiplayer import Network
 
 
 class FocusedMenuTests(unittest.TestCase):
+    def test_broken_version_probe_disables_menu_and_can_recover(self):
+        for l in (client(),Network().clients['owner']):
+            l.execute('''
+                local version=CVPBodyPresentation.version
+                local function disabled()
+                    menu(body)
+                    local opt=assert(menuBranch(context,getText('IGUI_CVP_TowingMenu')))
+                    assert(opt.notAvailable and opt.toolTip.description==getText('IGUI_CVP_NativeUnavailable'))
+                    assert(#options==0)
+                end
+                CVPBodyPresentation.version=nil;disabled()
+                CVPBodyPresentation.version=function() error('missing method') end;disabled()
+                CVPBodyPresentation.version=version
+                menu(body);assert(#options>0)
+            ''')
+
+    def test_discovery_failure_and_invalid_graph_leave_no_active_actions(self):
+        l=client();l.execute('''
+            local discover=H.discover
+            H.discover=function() error('world lookup failed') end
+            menu(body)
+            local opt=assert(menuBranch(context,getText('IGUI_CVP_TowingMenu')))
+            assert(opt.notAvailable and #options==0 and opt.toolTip.description==getText('IGUI_CVP_ActionFailed'))
+            H.discover=discover
+            local graph=S.graph;S.graph={};menu(body)
+            opt=assert(menuBranch(context,getText('IGUI_CVP_TowingMenu')))
+            assert(opt.notAvailable and #options==0 and opt.toolTip.description==getText('IGUI_CVP_ConnectionChanged'))
+            S.graph=graph;menu(body);assert(#options>0)
+        ''')
+
+    def test_stale_graph_pauses_new_actions_until_a_fresh_snapshot(self):
+        n=Network();c=n.clients['owner']
+        c.execute('''
+            local net=CVPMPClient
+            now=net.lastState+3001;menu(body)
+            local opt=assert(menuBranch(context,getText('IGUI_CVP_TowingMenu')))
+            assert(opt.notAvailable and opt.toolTip.description==getText('IGUI_CVP_SyncWaiting'))
+            local refused
+            net.api.request(player,'prepare',{target=A,gear=rope.id},function(ok,_,why) refused=why end)
+            assert(refused=='IGUI_CVP_SyncWaiting' and not next(net.pending) and #clientPackets==0)
+            now=net.lastState+10001;menu(body)
+            opt=assert(menuBranch(context,getText('IGUI_CVP_TowingMenu')))
+            assert(opt.toolTip.description==getText('IGUI_CVP_SyncLost'))
+        ''')
+        n.publish()
+        c.execute('menu(body);assert(#options>0 and not CVPMPClient.api.ready())')
+
     def test_ground_click_only_discovers_bodies_once(self):
         l=client();l.execute('''
             local bodies=CVPNetwork.bodies

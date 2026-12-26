@@ -122,6 +122,65 @@ class LinkRuntimeTests(unittest.TestCase):
             assert(E.get(S.graph.links[own].equipment)==chain)
         ''')
 
+    def test_changed_first_body_invalidates_preparation_without_spending_gear(self):
+        for changed in ('claimed','detached','revised'):
+            with self.subTest(changed=changed):
+                l=environment();l.globals().changed=changed;l.execute('''
+                    local root
+                    if changed~='claimed' then root=link(C,A,rope) end
+                    beside(A);local token=assert(S:prepare(player,A,chain.id))
+                    local name=player.getUsername
+                    SandboxVars.CorpseProxyLab.AllowDetachOthers=true
+                    player.getUsername=function() return 'other' end
+                    if changed=='claimed' then root=link(C,A,rope)
+                    else edit(root,'release',changed=='detached' and 'b' or 'a') end
+                    player.getUsername=name
+                    local revision=S.graph.revision;beside(B)
+                    local ok,why=S:create(player,token,B)
+                    assert(not ok and why=='stale connection' and S.graph.revision==revision)
+                    assert(chain:getContainer()==storage and E.get(S.graph.links[root].equipment)==rope)
+                ''')
+
+    def test_rope_route_target_taken_while_walking_does_not_join_foreign_train(self):
+        l=environment();l.execute('''
+            beside(C);local token=assert(S:prepare(player,C,rope.id,true))
+            SandboxVars.CorpseProxyLab.AllowDetachOthers=true
+            player.getUsername=function() return 'other' end
+            local tail=link(A,B,chain)
+            player.getUsername=function() return 'player' end
+            beside(A);local ok,why=S:create(player,token,A)
+            assert(not ok and why=='stale connection' and rope:getContainer()==storage)
+            assert(#S.index.byBody.A==1 and S.graph.links[tail].owner=='other')
+            -- An explicit manual connection is still possible.
+            assert(link(C,A,rope) and #S.index.byBody.A==2)
+        ''')
+
+    def test_unrelated_root_does_not_invalidate_prepared_vehicle(self):
+        l=environment();l.execute('''
+            beside(C);local token=assert(S:prepare(player,C,rope.id,true))
+            player.getUsername=function() return 'other' end
+            local other=link(C,B,chain)
+            player.getUsername=function() return 'player' end
+            SandboxVars.CorpseProxyLab.AllowDetachOthers=false
+            beside(A);local ok,own=S:create(player,token,A);assert(ok,own)
+            assert(S.graph.links[own].owner=='player' and S.graph.links[other].owner=='other')
+        ''')
+
+    def test_disconnect_clears_preparation_and_rewire_without_a_held_end(self):
+        l=environment();l.execute('''
+            link(C,A,rope);link(C,B,chain);beside(C)
+            local plan=assert(R:prepareRewire(player,C))
+            local extra=item('Base.Rope');storage:AddItem(extra)
+            local token=assert(S:prepare(player,C,extra.id))
+            local writes=equipmentWrites
+            assert(R:players({}));assert(not next(S.pending) and not next(S.rewires))
+            assert(R:players({player}))
+            local ok,why=S:create(player,token,{kind='ground'})
+            assert(not ok and why=='attachment expired')
+            ok,why=R:visitRewire(player,plan.token)
+            assert(not ok and why=='attachment expired' and equipmentWrites==writes)
+        ''')
+
     def test_independent_trains_on_same_car_do_not_share_link_ownership(self):
         l = environment(); l.execute('''
             player.getUsername=function() return 'other' end;local first=link(C,A,rope)
@@ -298,6 +357,31 @@ class LinkRuntimeTests(unittest.TestCase):
             assert(S.graph.links[tail].b.key=='B')
             assert(E.get(S.graph.links[root].equipment)==rope and E.get(S.graph.links[tail].equipment)==chain)
             assert(not body.world);intact(body2)
+        ''')
+
+    def test_removed_instance_replaced_before_discovery_keeps_link(self):
+        for state in ('loaded','unloaded','ambiguous'):
+            with self.subTest(state=state):
+                l=environment();l.globals().state=state;l.execute('''
+                    local id=link(C,A,rope);run()
+                    body.sq:removeCorpse(body);body2.md.CVPBodyKey='A'
+                    if state~='ambiguous' then bodies={body2} end
+                    if state=='unloaded' then body2.sq=nil end
+                    local discover=H.discover;local calls=0
+                    H.discover=function() calls=calls+1;discover() end
+                    assert(#R:removedEnds()==0 and #R:removedEnds()==0 and calls==1)
+                    assert(S.graph.links[id].b.key=='A' and E.get(S.graph.links[id].equipment)==rope)
+                ''')
+
+    def test_retry_after_failed_deletion_rechecks_reloaded_body(self):
+        l=environment();l.execute('''
+            local id=link(C,A,rope);run()
+            body.sq:removeCorpse(body);equipmentWriteFailure=true
+            now=now+50;assert(not R:tick({player},.05))
+            body2.md.CVPBodyKey='A';bodies={body2}
+            equipmentWriteFailure=false;now=now+5100;run()
+            assert(H.body(A)==body2 and S.graph.links[id].b.key=='A')
+            assert(E.get(S.graph.links[id].equipment)==rope)
         ''')
 
     def test_chunk_unload_is_not_deletion_or_refund(self):

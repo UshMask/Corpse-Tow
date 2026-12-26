@@ -40,20 +40,25 @@ local function sync()
     local now=getTimestampMs();C.started=C.started or now;C.nextSync=now+2000
     send(p,'sync',{})
 end
+local STATE_TTL=3000
 function C.connectionReason()
-    if not CVPBodyPresentation or CVPBodyPresentation.version()~='1-shared-playback'
-        or not CVPNetwork or not CVPWorldNative or not CVPFreeRopeScene or not CVPFreeRopeScene.version
-        or CVPFreeRopeScene.version()~='1-free-endpoints' then return 'IGUI_CVP_NativeUnavailable' end
+    local missing=Menu.nativeReason(false);if missing then return missing end
     if C.protocolMismatch then return 'IGUI_CVP_ProtocolMismatch' end
     if C.serverFailure and getTimestampMs()-C.serverFailure.time<10000 then return C.serverFailure.key end
     if not C.epoch then return (not C.started or getTimestampMs()-C.started<10000) and 'IGUI_CVP_SyncWaiting' or 'IGUI_CVP_ServerUnavailable' end
     if getTimestampMs()-C.lastState>10000 then return 'IGUI_CVP_SyncLost' end
     if not C.ready then return 'IGUI_CVP_ServerNotReady' end
 end
-local api={host=C.host,graph=function() return C.graph end,ready=C.connectionReason}
+local api={host=C.host,graph=function() return C.graph end}
+function api.ready()
+    -- Do not start new actions against a graph too old to display.
+    -- Transport retries keep their existing deadline.
+    local why=C.connectionReason();if why then return why end
+    if getTimestampMs()-C.lastState>STATE_TTL then return 'IGUI_CVP_SyncWaiting' end
+end
 function api.obstacle(id) return C.obstacles and C.obstacles[id] end
 function api.request(p,name,args,callback)
-    local why=C.connectionReason();if why then callback(false,nil,why);return end
+    local why=api.ready();if why then callback(false,nil,why);return end
     C.request=C.request+1
     local now=getTimestampMs();local payload={request=C.request,args=G.copy(args)}
     local entry={callback=callback,time=now,epoch=C.epoch,player=p,name=name,payload=payload,nextRetry=now+2000,retries=0}
@@ -339,7 +344,7 @@ local function serviceNetwork(now)
     end
     if not waiting then C.stateWait=nil end
     if waiting and C.stateWait and now>=C.stateWait then C.stateWait=nil;sync()
-    elseif now>=C.nextSync and (not C.epoch or now-C.lastState>=3000
+    elseif now>=C.nextSync and (not C.epoch or now-C.lastState>=STATE_TTL
         or C.revisionWait and now>=C.revisionWait.due) then sync() end
 end
 local function applyLoads(now,dt)
@@ -426,7 +431,7 @@ function C.tick()
     local players=getOnlinePlayers()
     for i=0,players:size()-1 do C.host.actor(players:get(i)) end
     for id=0,getNumActivePlayers()-1 do C.host.actor(getSpecificPlayer(id)) end
-    if not CVPBodyPresentation or not CVPNetwork or not CVPWorldNative or not C.epoch or not C.ready or now-C.lastState>3000 then
+    if not CVPBodyPresentation or not CVPNetwork or not CVPWorldNative or not C.epoch or not C.ready or now-C.lastState>STATE_TTL then
         C.presentation:clear();for _,r in pairs(C.rows) do untrack(r) end;return
     end
     applyLoads(now,loadDt)
@@ -443,7 +448,7 @@ end)
 Events.OnTick.Add(function()
     local ok,err=pcall(C.tick)
     if not ok then
-        if CVPBodyPresentation then CVPBodyPresentation.clear() end;C.host.visualOffsets=nil;C.host.visualJoints=nil;C.visualRevision=nil
+        if CVPBodyPresentation and CVPBodyPresentation.clear then CVPBodyPresentation.clear() end;C.host.visualOffsets=nil;C.host.visualJoints=nil;C.visualRevision=nil
         print('[CVP MP] Client: '..tostring(err))
     end
 end)
@@ -455,13 +460,11 @@ Events.OnGameStart.Add(function()
         C.started=nil;C.protocolMismatch=nil;C.serverFailure=nil
     end
     C.gameStarted=true
-    View.clear();if CVPBodyPresentation then CVPBodyPresentation.clear() end;C.host.visualOffsets=nil;C.host.visualJoints=nil;C.visualRevision=nil
+    View.clear();if CVPBodyPresentation and CVPBodyPresentation.clear then CVPBodyPresentation.clear() end;C.host.visualOffsets=nil;C.host.visualJoints=nil;C.visualRevision=nil
     for _,r in pairs(C.rows) do r.tracked=nil end
     C.presentation:clear();sync()
 end)
 Events.OnFillWorldObjectContextMenu.Add(function(id,context,objects,test)
     if test then return end;local p=getSpecificPlayer(id);if not p or p:isDead() then return end
-    local why=C.connectionReason()
-    if why then require('CVP_Menu').reason(context:addOption(getText('IGUI_CVP_TowingMenu'),nil,nil),getText(why));return end
-    C.host.discover();C.menu:fill(p,context,objects)
+    C.menu:fill(p,context,objects)
 end)

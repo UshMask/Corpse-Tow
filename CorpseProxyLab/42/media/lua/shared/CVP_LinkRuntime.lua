@@ -24,16 +24,17 @@ function Runtime:start()
     self.started=true;return true
 end
 function Runtime:players(players)
-    self.host.players={}
-    for _,p in ipairs(players) do self.host.actor(p) end
+    -- Include preparations without a held end. Sample each player once,
+    -- even if several kinds of action reference the same character.
     local missing={}
-    for holder in pairs(self.service.index.held) do
-        local p=self.host.players[holder];local actor=p and self.host.actor(p)
-        if not actor or not actor.alive or not actor.onFoot then missing[holder]=true end
-    end
-    for key in pairs(self.service.bindVisits) do
-        local p=self.host.players[key];local actor=p and self.host.actor(p)
-        if not actor or not actor.alive or not actor.onFoot then missing[key]=true end
+    for key in pairs(self.service.index.held) do missing[key]=true end
+    for key in pairs(self.service.bindVisits) do missing[key]=true end
+    for key in pairs(self.service.pending) do missing[key]=true end
+    if self.service.rewires then for key in pairs(self.service.rewires) do missing[key]=true end end
+    self.host.players={}
+    for _,p in ipairs(players) do
+        local actor=self.host.actor(p)
+        if actor and actor.alive and actor.onFoot then missing[actor.key]=nil end
     end
     for holder in pairs(missing) do
         local ok,err=self.service:disconnect(holder);if not ok then return false,err end
@@ -73,12 +74,21 @@ function Runtime:removedVehicleRequests()
     local requests={};local graph=self.service.graph
     for id,request in pairs(self.removedVehicleEnds or {}) do
         local link=graph.links[id]
-        if link and link[request.side].kind=='vehicle' and link[request.side].key==request.vehicleKey then
+        local current=link and link[request.side]
+        if current and current.kind=='vehicle' and current.key==request.vehicleKey then
+            -- An edit of the other end can advance the revision. Use the
+            -- latest known anchor of the same vehicle.
             request.revision=link.revision
+            request.where=current
             requests[#requests+1]=request
         else self.removedVehicleEnds[id]=nil end
     end
     return requests
+end
+-- A chunk unload or a newly loaded square cannot prove removal.
+local function sameLoadedSquare(previous)
+    local square=getCell():getGridSquare(math.floor(previous.x),math.floor(previous.y),math.floor(previous.z))
+    if square and square==previous.square and previous.body:getSquare()==square then return square end
 end
 function Runtime:removedEnds()
     local requests=self:removedVehicleRequests();local graph=self.service.graph
@@ -88,27 +98,33 @@ function Runtime:removedEnds()
             requests[#requests+1]={id=edge.id,revision=graph.links[edge.id].revision,side=edge.side,where=graph.links[edge.id][edge.side],reason='horse_dead'}
         end end
     end
+    local refreshed=false
     for key,edges in pairs(self.service.index.byBody) do
         local body=self.host.body({key=key});local previous=self.seenBodies[key]
         if body then
             self.seenBodies[key]={body=body,square=body:getSquare(),x=body:getX(),y=body:getY(),z=body:getZ()}
-        elseif previous then
-            -- A missing chunk/object is not proof of deletion. Require the same
-            -- still-loaded square and the original object's removal from it.
-            local square=getCell():getGridSquare(math.floor(previous.x),math.floor(previous.y),math.floor(previous.z))
-            if square and square==previous.square and previous.body:getSquare()==square
-                and previous.body:getStaticMovingObjectIndex()<0 then
+        elseif previous and self.host.bodies[key]~=false and sameLoadedSquare(previous)
+            and previous.body:getStaticMovingObjectIndex()<0 then
+            -- The old instance can leave its square before periodic
+            -- discovery sees its replacement. Refresh once for the batch.
+            if not refreshed then self.host.discover();refreshed=true end
+            local registered=self.host.bodies[key]
+            if registered~=nil and registered~=previous.body then
+                -- Includes ambiguous keys (false) and unloaded replacements.
+                self.seenBodies[key]=nil
+            else
                 for _,edge in ipairs(edges) do
-                    requests[#requests+1]={id=edge.id,revision=graph.links[edge.id].revision,side=edge.side,where=graph.links[edge.id][edge.side],reason='body_removed'}
+                    local link=graph.links[edge.id]
+                    requests[#requests+1]={id=edge.id,revision=link.revision,side=edge.side,
+                        where=link[edge.side],reason='body_removed'}
                 end
             end
         end
     end
     for key,previous in pairs(self.seenBodies) do if not self.service.index.byBody[key] then
-        local square=getCell():getGridSquare(math.floor(previous.x),math.floor(previous.y),math.floor(previous.z))
-        -- Also retire clocks for confirmed removed bodies after saving their old
-        -- square; unloading alone must retain the durable pending clock.
-        if square==previous.square and previous.body:getSquare()==square then
+        local square=sameLoadedSquare(previous)
+        -- Retire clocks only after saving the previously observed square.
+        if square then
             local ok=E.observeClock(previous.body,square);if ok then self.seenBodies[key]=nil end
         else self.seenBodies[key]=nil end
     end end
@@ -125,7 +141,7 @@ function Runtime:vehicleRemoved(vehicle)
     for _,key in pairs(keys) do for _,edge in ipairs(self.service.index.byVehicle[key] or {}) do
         local link=graph.links[edge.id]
         self.removedVehicleEnds[edge.id]={id=edge.id,revision=link.revision,side=edge.side,
-            vehicleKey=key,where=link[edge.side],reason='vehicle_removed'}
+            vehicleKey=key,reason='vehicle_removed'}
     end end
     self.loads={};self.simulationFrame=nil
 end
@@ -276,9 +292,9 @@ function Runtime:tick(players,dt,forPresentation)
         end
         local removed=self:removedEnds()
         if #removed>0 then
-            self.pendingRelease=removed
+            -- On a write failure re-observe these objects after backoff.
+            -- Permanent vehicle removals stay in removedVehicleEnds.
             local saved,problem=self.service:releaseSystem(removed);if not saved then return false,problem end
-            self.pendingRelease=nil
         end
         local recovered,wearError=require('CVP_BodyWear').recover(self)
         self.wearError=not recovered and wearError or nil

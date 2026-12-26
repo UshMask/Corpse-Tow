@@ -345,15 +345,30 @@ local function ownsRopeBranch(p,graph,branch)
     end
     return true
 end
+-- The index belongs to this menu or route calculation only. A vehicle
+-- can have both SQL and legacy keys. Group by the loaded object once.
+function Actions:vehicleRoots(index)
+    if index.vehicleRoots then return index.vehicleRoots end
+    local groups={}
+    for key,edges in pairs(index.byVehicle) do
+        local car=self.api.host.vehicle({key=key})
+        if car then
+            local roots=groups[car] or {};groups[car]=roots
+            for _,edge in ipairs(edges) do roots[#roots+1]=edge end
+        end
+    end
+    index.vehicleRoots=groups
+    return groups
+end
 function Actions:continuation(p,root,targets,separate,selectedId,index,area)
     local graph=self.api.graph();index=index or G.index(graph)
     local horse=root.kind=='horse'
     local car=horse and self.api.host.horse(root) or not horse and self.api.host.vehicle(root);if not car then return end
-    local key=root.key or car:getModData().CVPVehicleKey or ('sql:'..tostring(car:getSqlId()))
+    local edges=horse and (index.byHorse[root.key] or {}) or self:vehicleRoots(index)[car]
     local spare=#require('CVP_Batch').equipment(p,'Base.Rope')>0
     local best,bestDistance;local choices,listed={},{}
     local reachable=ropePath(self.api.host,area)
-    for _,edge in ipairs((horse and index.byHorse or index.byVehicle)[key] or {}) do
+    for _,edge in ipairs(edges or {}) do
         if horse or graph.links[edge.id][edge.side].point==(root.point or 'hitch') then
             local branch=G.branch(graph,index,edge.id,edge.side)
             local row,e,count=branch.last,branch.endpoint,#branch.bodies

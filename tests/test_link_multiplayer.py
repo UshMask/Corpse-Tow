@@ -853,6 +853,35 @@ class LinkMultiplayerTests(unittest.TestCase):
         self.assertEqual(len(take(c,'clientPackets')),1)
         n.receive(result);self.assertEqual(len(take(c,'clientPackets')),0)
 
+    def test_competing_removals_return_the_original_to_only_one_player(self):
+        for first in ('owner','friend'):
+            with self.subTest(first=first):
+                n=Network();s=n.server
+                s.execute("SandboxVars.CorpseProxyLab.AllowDetachOthers=true;root=link(C,A,rope);beside(A,player);beside(A,player2)")
+                n.publish()
+                second='friend' if first=='owner' else 'owner'
+                commands={}
+                for name,c in n.clients.items():
+                    c.execute('''
+                        local net=CVPMPClient
+                        local id,row=next(net.graph.links)
+                        net.api.request(localPlayer,'command',{id=id,revision=row.revision,side='b',op='remove'},
+                            function(ok,_,why) answer={ok=ok,why=why} end)
+                    ''')
+                    commands[name]=take(c,'clientPackets')[0]
+                n.send(commands[first]);n.send(commands[second]);n.send(commands[first])
+                n.pump();n.publish()
+                self.assertTrue(n.clients[first].globals().answer.ok)
+                self.assertEqual(n.clients[second].globals().answer.why,'IGUI_CVP_ConnectionChanged')
+                s.globals().winner=first
+                s.execute('''
+                    local got=winner=='owner' and storage or player2.inv
+                    local other=winner=='owner' and player2.inv or storage
+                    assert(not next(S.graph.links) and got:getItemWithID(rope.id)==rope)
+                    assert(not other:getItemWithID(rope.id))
+                ''')
+                for c in n.clients.values():c.execute('assert(not next(CVPMPClient.graph.links))')
+
     def test_two_players_cannot_pick_up_same_free_end(self):
         n=Network();s=n.server
         s.execute("id=link(A,B,rope);beside(S.graph.links[id].b);assert(R:command(player,{id=id,revision=S.graph.links[id].revision,side='b',op='release'}))")

@@ -8,6 +8,32 @@ local Presentation=require 'CVP_LinkPresentation'
 local message=require 'CVP_LinkMessages'
 local M={};M.__index=M
 function M.new(api,actions) return setmetatable({api=api,actions=actions},M) end
+-- Only cache a successful probe for the exact method we checked. A
+-- missing or throwing Java bridge should leave a usable context menu.
+local versions={}
+local function supports(bridge,expected)
+    local probe=bridge and bridge.version
+    if not probe then return false end
+    if versions[expected]==probe then return true end
+    local ok,actual=pcall(probe)
+    if not ok or actual~=expected then return false end
+    versions[expected]=probe
+    return true
+end
+function M.nativeReason(singlePlayer)
+    if not CVPNetwork or not CVPNetwork.bodies or not CVPNetwork.id or not CVPNetwork.find
+        or not CVPWorldNative or not CVPWorldNative.move
+        or not supports(CVPBodyPresentation,'1-shared-playback')
+        or not supports(CVPFreeRopeScene,'1-free-endpoints') then return 'IGUI_CVP_NativeUnavailable' end
+    if singlePlayer and (not CVPItemNative or not CVPEquipmentPersistence
+        or not supports(CVPSkeletonNative,'2-graph-clocks')) then return 'IGUI_CVP_NativeUnavailable' end
+end
+
+local function unavailable(context,why)
+    local option=context:addOption(getText('IGUI_CVP_TowingMenu'),nil,nil)
+    Menu.reason(option,getText(why))
+end
+
 local function reference(body)
     return {kind='body',key=body:getModData().CVPBodyKey,native=CVPNetwork.id(body),point='feet'}
 end
@@ -213,8 +239,7 @@ function Context:continueBody(parent,ref,body,primary)
     if self.held or self.index.byBody[ref.key] then return end
     local choices={}
     -- The tail may be near the player while its vehicle is beyond the normal menu radius.
-    local vehicles=getCell():getVehicles():iterator()
-    while vehicles:hasNext() do local car=vehicles:next()
+    for car in pairs(self.actions:vehicleRoots(self.index)) do
         for _,point in ipairs({'hitch','front'}) do
             local root=carReference(car,self.api.host.vehicleKey and self.api.host.vehicleKey(car),point)
             local _,tails=self.actions:continuation(self.p,root,{ref},false,nil,self.index)
@@ -518,7 +543,7 @@ function Context:tractorMenu(car,isHorse)
     if not tractorPoint then return end
     local tractorWhy=isHorse and (not Horse.enabled() and 'IGUI_CVP_HorseDisabled' or not Horse.stopped(car) and 'IGUI_CVP_StopHorse')
         or not isHorse and math.abs(car:getCurrentSpeedKmHour())>1 and 'IGUI_CVP_StopVehicle' or nil
-    local edges=isHorse and (index.byHorse[ref.key] or {}) or index.byVehicle[ref.key] or index.byVehicle[car:getModData().CVPVehicleKey] or {}
+    local edges=isHorse and (index.byHorse[ref.key] or {}) or actions:vehicleRoots(index)[car] or {}
     for _,edge in ipairs(edges) do local why=api.obstacle and api.obstacle(edge.id)
         if why then self:option(parent,getText(why),why,function() end);break end
     end
@@ -731,8 +756,17 @@ function Context:fill()
 end
 
 function M:fill(p,context,objects)
-    local api,actions=self.api,self.actions;local graph=api.graph();local index=G.index(graph)
-    if not index then return end
+    local api,actions=self.api,self.actions
+    local why=api.ready()
+    if why then return unavailable(context,why) end
+    local graph=api.graph();local index=graph and G.index(graph)
+    if not index then return unavailable(context,'IGUI_CVP_ConnectionChanged') end
+    -- Refresh once per click, before creating any actionable menu entries.
+    local ok,err=pcall(api.host.discover)
+    if not ok then
+        print('[CVP] Menu discovery: '..tostring(err))
+        return unavailable(context,'IGUI_CVP_ActionFailed')
+    end
     local all=Batch.equipment(p);local byMaterial,available={},{}
     for _,item in ipairs(all) do
         local kind=item:getFullType()
@@ -745,7 +779,7 @@ function M:fill(p,context,objects)
     local held=index.held[owner];local heldLink=held and graph.links[held.id]
     local gear=equipment(scope.material)[1]
     local extension=equipment('Base.Rope')[1]
-    local common=api.ready() or (p:getVehicle() or Horse.mounted(p)) and 'IGUI_CVP_LeaveVehicle' or nil
+    local common=(p:getVehicle() or Horse.mounted(p)) and 'IGUI_CVP_LeaveVehicle' or nil
     local view=setmetatable({
         api=api,actions=actions,p=p,context=context,graph=graph,
         index=index,scope=scope,owner=owner,point=point,held=held,

@@ -172,6 +172,27 @@ class TrainMenuTests(unittest.TestCase):
             assert(enabled==1);completeJob();assert(chain:getContainer()~=storage)
         ''')
 
+    def test_legacy_and_sql_keys_on_one_car_share_bulk_permission_checks(self):
+        l=client();l.execute('''
+            car.md.CVPVehicleKey='legacy';H.discover()
+            local own=link(C,A,rope)
+            local name=player.getUsername;player.getUsername=function() return 'other' end
+            local foreign=link({kind='vehicle',key='legacy',point='hitch'},B,chain)
+            player.getUsername=name;SandboxVars.CorpseProxyLab.AllowDetachOthers=false
+            carMenu()
+            local more=assert(menuBranch(context,getText('IGUI_CVP_MoreActions'))).subMenu
+            local choices=assert(menuBranch(context,getText('IGUI_CVP_DetachTrainChoose'))).subMenu
+            local blocked=assert(menuBranch(more,getText('IGUI_CVP_DismantleAll')))
+            assert(blocked.notAvailable and blocked.toolTip.description==getText('IGUI_CVP_OtherOwner'))
+            local enabled=0
+            for i=1,2 do
+                local option=assert(menuBranch(choices,getText('IGUI_CVP_TrainChoice',tostring(i),'1')))
+                if not option.notAvailable then enabled=enabled+1;option.run() end
+            end
+            assert(enabled==1);completeJob()
+            assert(S.graph.links[own].a.kind=='ground' and S.graph.links[foreign].a.kind=='vehicle')
+        ''')
+
     def test_multiplayer_selected_detach_preserves_other_train(self):
         n=Network();s=n.server;c=n.clients['owner']
         s.execute('link(C,A,rope);link(C,B,chain)');n.publish()

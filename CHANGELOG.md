@@ -4,6 +4,9 @@ English player-facing release history. Latest release first.
 
 ## Corpse Tow 0.8.5 — unreleased
 
+- Stop a prepared attachment if another player changes the first body’s connection. Skip attaching a shared rope to a body that was claimed while you walked.
+- Check for a replacement body before detaching a missing one. Show all lines on the same vehicle even when a save uses both old and new vehicle keys.
+- Disable towing actions when the Java bridge is unavailable or the multiplayer view is out of date.
 - In multiplayer, remember cancellations that arrive before the action. Stop old actions on reconnect and allow a newer complete update to replace a snapshot with missing pages.
 - Check both rope IDs before dismantling an extended rope. If the return stops halfway, show whether the second rope is still attached or awaiting an inventory check.
 - Recheck the receiving inventory after a save delay. A conflicting item no longer blocks recovery of unrelated gear for the same player.
