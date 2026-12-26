@@ -183,6 +183,48 @@ class EquipmentTests(unittest.TestCase):
         a=vm();a.execute('failCheckpoint=true;key=E.hold(original,function() return false end);assert(key)')
         b=vm(plain(a.globals().persisted));b.globals().key=a.globals().key
         b.execute('assert(E.recover(player));assert(not E.get(key) and decodes==0 and #source.rows==1)')
+    def test_bad_receipts_do_not_move_or_replace_items(self):
+        l=vm();l.execute('''
+            player.md.CVPEquipmentReceipts='broken'
+            local key,why=E.hold(original,transfer)
+            assert(not key and why=='invalid equipment receipts' and writes==0 and original.owner==source)
+            player.md.CVPEquipmentReceipts=nil;key=assert(E.hold(original,transfer))
+            local before=writes;target.md.CVPEquipmentReceipts='broken'
+            local ok,reason=E.release(key,destination,transfer)
+            assert(not ok and reason=='invalid equipment receipts' and writes==before)
+            assert(E.get(key)==original and #destination.rows==0 and target.md.CVPEquipmentReceipts=='broken')
+        ''')
+
+    def test_conflict_does_not_block_independent_return_for_same_character(self):
+        for role in ('sp','server'):
+            l=vm(role=role);l.execute('''
+                local extra=item({id=43,type='Base.Rope'});source:AddItem(extra)
+                local a=assert(E.hold(original,transfer));local b=assert(E.hold(extra,transfer))
+                failCheckpoint=true
+                assert(not E.release(a,destination,transfer));assert(not E.release(b,destination,transfer))
+                failCheckpoint=nil
+                destination:Remove(original);local stash=container();stash:AddItem(original)
+                local conflict=item({id=42,type='Base.HeavyChain'});destination:AddItem(conflict)
+                local before=transfers;local ok,why=E.recover(target)
+                assert(not ok and why=='equipment owner identity conflict')
+                assert(persisted.rows[a] and not persisted.rows[b] and transfers==before)
+                assert(destination:getItemWithID(43)==extra and stash:getItemWithID(42)==original)
+                destination:Remove(conflict);assert(E.recover(target))
+                assert(not next(persisted.rows) and transfers==before and #destination.rows==1)
+            ''')
+
+    def test_recovery_stops_at_uncertain_ledger_write(self):
+        l=vm();l.execute('''
+            local extra=item({id=43,type='Base.Rope'});source:AddItem(extra)
+            local a=assert(E.hold(original,transfer));local b=assert(E.hold(extra,transfer))
+            failCheckpoint=true
+            assert(not E.release(a,destination,transfer));assert(not E.release(b,destination,transfer))
+            failCheckpoint=nil;local before=writes;failWriteAt=before+1
+            assert(not E.recover(target) and writes==before+1)
+            assert(persisted.rows[a] and persisted.rows[b] and #destination.rows==2)
+            assert(E.recover(target) and not next(persisted.rows) and #destination.rows==2)
+        ''')
+
     def test_return_write_failure_is_before_transfer(self):
         l=vm();l.execute('''key=assert(E.hold(original,transfer));before=transfers;failWrite=true
          assert(not E.release(key,destination,transfer) and E.get(key)==original and transfers==before)''')

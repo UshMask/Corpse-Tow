@@ -113,11 +113,39 @@ class LinkExtensionTests(unittest.TestCase):
             assert(remove());assert(#destination.rows==2)
         ''')
 
+    def test_second_id_in_nested_bag_blocks_pair_before_first_write(self):
+        l=ledger();l.execute('''
+            base();local secondary=assert(extend())
+            local bag=item({id=91,type='Base.Bag_DuffelBag'});bag.inv=container()
+            local conflict=item({id=43,type='Base.HeavyChain'})
+            bag.inv:AddItem(conflict);destination:AddItem(bag)
+            local before=writes;local ok,why=remove()
+            assert(not ok and why=='equipment destination conflict' and writes==before)
+            assert(not E.links().links.section.returning and #destination.rows==1)
+            assert(E.get(primary)==original and E.get(secondary)==extra)
+            bag.inv:Remove(conflict);assert(remove())
+            assert(destination:getItemWithID(42)==original and destination:getItemWithID(43)==extra)
+        ''')
+
+    def test_second_checkpoint_timeout_requires_reconciliation_before_retry(self):
+        l=ledger();l.execute('''
+            base();local secondary=assert(extend());failCheckpointAt=checkpoints+2
+            local ok,why=remove()
+            assert(not ok and why=='IGUI_CVP_PartialPending')
+            assert(persisted.rows[primary].state=='released')
+            assert(persisted.rows[secondary].state=='returning')
+            assert(#destination.rows==2 and E.links().links.section.returning)
+            local before=transfers;assert(E.recover(target))
+            assert(not next(E.links().links) and transfers==before and #destination.rows==2)
+            assert(not E.releaseLink('section',1,destination,transfer))
+        ''')
+
     def test_partial_return_survives_fresh_vm_and_does_not_duplicate_first_rope(self):
         a=ledger();a.execute('''
             base();assert(extend());local normal=transfer
             transfer=function(i,src,dst) if i==extra and dst==destination then return false,'second refused' end;return normal(i,src,dst) end
-            assert(not remove());local row=E.links().links.section
+            local ok,why=remove();assert(not ok and why=='IGUI_CVP_PartialReturn')
+            local row=E.links().links.section
             assert(row.returning and #destination.rows==1 and destination.rows[1]==original)
             assert(E.get(row.extension)==extra and not E.linkReady(row))
             assert(not G.take(E.links(),'section',row.revision,'b',player.key))

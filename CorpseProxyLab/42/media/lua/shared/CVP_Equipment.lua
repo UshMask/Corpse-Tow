@@ -194,7 +194,9 @@ local function describe(c,body,ground,square)
     if p then
         local ok,key=SaveJobs.call('playerKey',p)
         if not ok or not keyValid(key) then return nil,'equipment player identity unavailable' end
-        return {kind='player',key=key},{kind='player',object=p,container=p:getInventory()}
+        local inventory=p:getInventory()
+        if not inventory then return nil,'equipment owner unavailable' end
+        return {kind='player',key=key},{kind='player',object=p,container=inventory}
     end
     if body and c==body:getContainer() and body:getSquare() and keyValid(body:getModData().CVPBodyKey) then
         return {kind='body',key=body:getModData().CVPBodyKey},{kind='body',object=body,container=c,square=body:getSquare()}
@@ -204,7 +206,10 @@ end
 local function matches(desc,owner)
     if not owner or owner.kind~=desc.kind then return false end
     if desc.kind=='player' then
-        local ok,key=SaveJobs.call('playerKey',owner.object);return ok and key==desc.key
+        local ok,key=SaveJobs.call('playerKey',owner.object)
+        -- Identity may have yielded. A matching character key alone does
+        -- not make an old inventory object a valid transfer destination.
+        return ok and key==desc.key and owner.container==owner.object:getInventory()
     elseif desc.kind=='body' then return owner.object:getSquare() and owner.object:getModData().CVPBodyKey==desc.key
     else return owner.square and owner.square:getX()==desc.x and owner.square:getY()==desc.y and owner.square:getZ()==desc.z end
 end
@@ -291,7 +296,8 @@ local function receipt(row,owner,value)
     if not row.receipt then return nil end
     local md=owner.object:getModData()
     local receipts=md.CVPEquipmentReceipts
-    if receipts~=nil and type(receipts)~='table' then error('invalid equipment receipts') end
+    if receipts~=nil and type(receipts)~='table' then return nil end
+    if receipts and receipts[row.receipt]~=nil and receipts[row.receipt]~=true then return nil end
     if value~=nil then
         if not receipts then receipts={};md.CVPEquipmentReceipts=receipts end
         receipts[row.receipt]=value or nil
@@ -301,26 +307,32 @@ end
 local function clearReceipt(row,owner)
     if row.receipt then receipt(row,owner,false) end
 end
+-- An isolated conflict discovered before a checkpoint need not block an
+-- independent claim. Never continue a batch past an uncertain durable write.
+local function blockedClaim(reason)
+    return false,reason,true
+end
 local function recoverOne(r,key,owner)
     local row,err=current(r,key);if not row then return false,err end
     if row.state~='taking' and row.state~='returning' and row.state~='unresolved' then return false,'equipment is not pending' end
     if not row.owner or not matches(row.owner,owner) then return false,'equipment owner unavailable' end
-    local item,why=find(owner,row.id);if why then return false,why end
-    if item and item:getFullType()~=row.type then return false,'equipment owner identity conflict' end
+    local item,why=find(owner,row.id);if why then return blockedClaim(why) end
+    if item and item:getFullType()~=row.type then return blockedClaim('equipment owner identity conflict') end
     local original=r.items[key]
     local taking=row.state=='taking' or row.operation=='taking'
     local transferred=receipt(row,owner)
+    if row.receipt and transferred==nil then return false,'invalid equipment receipts' end
     local duplicate=item and original and original~=item and owned(original,r.container)
     -- A reloaded pre-take inventory wins over a volatile escrow copy only for
     -- receipt-aware transactions. Old ambiguous claims keep their strict guard.
     local cancelledTake=duplicate and row.receipt and taking and not transferred
-    if duplicate and not cancelledTake then return false,'duplicate equipment owner' end
-    if taking and transferred and item then return false,'equipment receipt conflicts with inventory' end
+    if duplicate and not cancelledTake then return blockedClaim('duplicate equipment owner') end
+    if taking and transferred and item then return blockedClaim('equipment receipt conflicts with inventory') end
     local delivered=not taking and transferred
     local canRestore=taking and transferred
     if not item and not delivered and not canRestore and not owned(original,r.container)
         and not (original and not original:getContainer() and not original:getWorldItem()) then
-        return false,'equipment transfer outcome unresolved'
+        return blockedClaim('equipment transfer outcome unresolved')
     end
     local ok,reason=checkpoint(owner);if not ok then return false,reason end
     -- Never finish from an owner sample taken before a yielding save.
@@ -371,7 +383,10 @@ function E.hold(item,transfer,context)
         local saved,reason=checkpoint({kind='body',square=body:getSquare()});if not saved then return nil,reason end
     end
     local owner,live=describe(source,body);if not owner then return nil,live end;row.owner=owner;row.state='taking';row.operation='taking'
-    if owner.kind=='player' then row.receipt=key end
+    if owner.kind=='player' then
+        row.receipt=key
+        if receipt(row,live)~=false then return nil,'invalid equipment receipts' end
+    end
     local saved,reason
     if context and context.extend then
         local spec=context.extend;local G=require('CVP_LinkGraph');local original=r.data.graph and r.data.graph.links[spec.id]
@@ -403,6 +418,8 @@ function E.hold(item,transfer,context)
     r.items[key]=item;r.owners[key]=live
     -- A save may outlive the player connection. Never mutate its stale inventory.
     if not matches(row.owner,live) then return key,'equipment owner unavailable' end
+    if row.receipt and receipt(row,live)~=false then return key,'invalid equipment receipts' end
+    if live.kind=='player' and source:getCharacter()~=live.object then return key,'equipment owner unavailable' end
     -- The player can change/move an item while the durable intent is being written.
     local encoded,currentPayload=pcall(CVPItemNative.encode,item)
     if not encoded or currentPayload~=payload then
@@ -454,9 +471,13 @@ function E.release(key,destination,transfer,context)
     local item,reason=getHeld(r,key);if not item then return false,reason end
     if destination==r.container or destination and destination:getType()=='floor' then return false,'invalid equipment destination' end
     local owner,live=describe(destination,body,destination==nil,context and context.square);if not owner then return false,live end
+    if live.kind=='player' and destination~=live.container then return false,'equipment owner unavailable' end
     local present,conflict=find(live,row.id);if present or conflict then return false,'equipment destination conflict' end
     local updated=copy(row);updated.state='returning';updated.operation='returning';updated.owner=owner
-    updated.receipt=owner.kind=='player' and getRandomUUID() or nil
+    if owner.kind=='player' then
+        updated.receipt=getRandomUUID()
+        if not keyValid(updated.receipt) or receipt(updated,live)~=false then return false,'invalid equipment receipts' end
+    else updated.receipt=nil end
     local oldShape
     if context and context.shape then
         oldShape=item:getModData().CVPGroundRope;item:getModData().CVPGroundRope=context.shape
@@ -470,6 +491,21 @@ function E.release(key,destination,transfer,context)
     if not saved then if context and context.shape then item:getModData().CVPGroundRope=oldShape end;return false,failure end
     r.owners[key]=live
     if not matches(updated.owner,live) then return false,'equipment owner unavailable' end
+    -- An item with the same ID can arrive in a nested bag while the
+    -- journal is being saved. No transfer has been attempted at this point.
+    local function restoreHeld(reason)
+        local restored,writeError=replace(r,key,copy(row))
+        if not restored then return false,writeError end
+        if context and context.shape and owned(item,r.container) then
+            item:getModData().CVPGroundRope=oldShape
+        end
+        r.owners[key]=nil
+        return false,reason
+    end
+    if not owned(item,r.container) then return false,'equipment ownership conflict' end
+    if updated.receipt and receipt(updated,live)~=false then return restoreHeld('invalid equipment receipts') end
+    present,conflict=find(live,row.id)
+    if present or conflict then return restoreHeld('equipment destination conflict') end
     local moved,moveError
     if destination then moved,moveError=move(item,r.container,destination,transfer)
     else
@@ -506,13 +542,7 @@ function E.release(key,destination,transfer,context)
             elseif ack then
                 ack=false;ackError='equipment owner unavailable'
             end
-            if ack then
-                local restored,writeError=replace(r,key,copy(row))
-                if restored and context and context.shape and owned(item,r.container) then
-                    item:getModData().CVPGroundRope=oldShape
-                end
-                return false,not restored and writeError or moveError or problem
-            end
+            if ack then return restoreHeld(moveError or problem) end
             problem=ackError
         end
         local unresolved=copy(r.data.rows[key]);unresolved.state='unresolved'
@@ -588,6 +618,17 @@ function E.releaseLink(id,revision,destination,transfer)
     if not link.extension then return E.release(link.equipment,destination,transfer,{link={id=id,revision=revision}}) end
     if not link.returning then
         local ready,why=E.linkReady(link);if not ready then return false,why end
+        -- Refuse a known conflict on either rope before committing the pair.
+        -- Each handoff also rechecks its own destination after yielding.
+        local owner,live=describe(destination)
+        if not owner then return false,live end
+        if destination~=live.container then return false,'equipment owner unavailable' end
+        local receipts=live.object:getModData().CVPEquipmentReceipts
+        if receipts~=nil and type(receipts)~='table' then return false,'invalid equipment receipts' end
+        for _,k in ipairs({link.equipment,link.extension}) do
+            local claim,err=current(r,k);if not claim then return false,err end
+            if find(live,claim.id) then return false,'equipment destination conflict' end
+        end
         local data=copy(r.data)
         local graph,problem=graphEdit(data.graph,function(next)
             local row=next.links[id]
@@ -601,6 +642,8 @@ function E.releaseLink(id,revision,destination,transfer)
     local function interrupted(reason)
         local a,b=r.data.rows[link.equipment],r.data.rows[link.extension]
         if a and b and (a.state=='released')~=(b.state=='released') then
+            local remaining=a.state=='released' and b or a
+            if remaining.state~='held' then return false,'IGUI_CVP_PartialPending' end
             return false,'IGUI_CVP_PartialReturn'
         end
         return false,reason
@@ -627,12 +670,35 @@ function E.recover(owner)
     if owner and owner.getInventory then live={kind='player',object=owner,container=owner:getInventory()}
     elseif owner and owner.getContainer and owner.getModData and owner.getSquare then live={kind='body',object=owner,container=owner:getContainer(),square=owner:getSquare()}
     elseif owner and owner.getCharacter then local p=owner:getCharacter();if p then live={kind='player',object=p,container=p:getInventory()} end end
-    if not live then return false,'equipment owner unavailable' end
-    local keys={};for key,row in pairs(r.data.rows) do if row.owner and matches(row.owner,live) then keys[#keys+1]=key end end
-    for _,key in ipairs(keys) do r.owners[key]=live end
-    for _,key in ipairs(keys) do
-        local ok,why=recoverOne(r,key,live);if not ok then return false,why end
+    if not live or not live.container then return false,'equipment owner unavailable' end
+    -- Resolve the character once for this scan. recoverOne still checks
+    -- the live identity for each claim before and after the checkpoint.
+    local keys,playerKey={}
+    for key,row in pairs(r.data.rows) do
+        if row.owner and row.owner.kind==live.kind then
+            if live.kind=='player' then
+                if not playerKey then
+                    local ok,value=SaveJobs.call('playerKey',live.object)
+                    if not ok or not keyValid(value) or live.object:getInventory()~=live.container then
+                        return false,'equipment player identity unavailable'
+                    end
+                    playerKey=value
+                end
+                if playerKey==row.owner.key then keys[#keys+1]=key end
+            elseif matches(row.owner,live) then keys[#keys+1]=key end
+        end
     end
+    if #keys>1 then table.sort(keys) end
+    local blocked
+    for _,key in ipairs(keys) do
+        r.owners[key]=live
+        local ok,why,isolated=recoverOne(r,key,live)
+        if not ok then
+            if not isolated then return false,why end
+            blocked=blocked or why
+        end
+    end
+    if blocked then return false,blocked end
     -- A crash can occur after journal completion but before receipt cleanup.
     if live.kind=='player' then
         local md=live.object:getModData();local receipts=md.CVPEquipmentReceipts

@@ -77,6 +77,42 @@ class SaveJobTests(unittest.TestCase):
      assert(original.state.modData.nested.n==7)
     """)
 
+ def test_nested_id_arrives_during_return_write(self):
+  for role in ('sp','server'):
+   l=vm(role=role);l.execute(DELAY);l.execute('''
+    local key=assert(E.hold(original,transfer));local before=transfers
+    local job=Jobs.new(function() return E.release(key,destination,transfer) end,
+        function(ok,why) result={ok=ok,why=why} end)
+    for i=1,100 do Jobs.advance(job);if job.committed then break end end
+    assert(job.committed and not job.done)
+    local bag=item({id=93,type='Base.Bag_DuffelBag'});bag.inv=container()
+    local conflict=item({id=42,type='Base.Rope'});bag.inv:AddItem(conflict);destination:AddItem(bag)
+    drain(job)
+    assert(not result.ok and result.why=='equipment destination conflict')
+    assert(E.get(key)==original and persisted.rows[key].state=='held' and transfers==before)
+    assert(bag.inv:getItemWithID(42)==conflict and not destination:getItemWithID(42))
+    bag.inv:Remove(conflict);assert(E.release(key,destination,transfer))
+    assert(destination:getItemWithID(42)==original and transfers==before+1)
+   ''')
+
+ def test_inventory_replaced_while_return_intent_is_pending(self):
+  for role in ('sp','server'):
+   l=vm(role=role);l.execute(DELAY);l.execute('''
+    local key=assert(E.hold(original,transfer));local before=transfers
+    local job=Jobs.new(function() return E.release(key,destination,transfer) end,
+        function(ok,why) result={ok=ok,why=why} end)
+    for i=1,100 do Jobs.advance(job);if job.committed then break end end
+    assert(job.committed and not job.done)
+    local fresh=container();fresh.character=target;target.inv=fresh
+    drain(job)
+    assert(not result.ok and result.why=='equipment owner unavailable')
+    assert(transfers==before and #destination.rows==0 and #fresh.rows==0)
+    assert(not E.get(key) and persisted.rows[key].state=='returning')
+    assert(E.recover(target) and E.get(key)==original)
+    assert(E.release(key,fresh,transfer) and fresh:getItemWithID(42)==original)
+    assert(transfers==before+1 and #destination.rows==0)
+   ''')
+
  def test_disconnected_return_owner_keeps_original_escrow_for_retry(self):
   for role in ('sp','server'):
    l=vm(role=role);l.execute(DELAY);l.execute(r"""

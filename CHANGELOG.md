@@ -4,6 +4,8 @@ English player-facing release history. Latest release first.
 
 ## Corpse Tow 0.8.5 — unreleased
 
+- Check both rope IDs before dismantling an extended rope. If the return stops halfway, show whether the second rope is still attached or awaiting an inventory check.
+- Recheck the receiving inventory after a save delay. A conflicting item no longer blocks recovery of unrelated gear for the same player.
 - Keep vehicle picking available when optional Viewpoint methods fail. Explain why a line with an empty middle joint cannot be rewired.
 - Preview rope use and gear returns for supported actions. Show queue errors separately and warn about a moving tractor.
 - Check the entire dismantling queue before removing the first section. If another player holds an end, you can still unhitch the vehicle without taking their gear.
