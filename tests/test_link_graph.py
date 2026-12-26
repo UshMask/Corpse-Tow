@@ -31,6 +31,24 @@ def environment(saved=None, storage=False):
 
 
 class LinkGraphTests(unittest.TestCase):
+    def test_return_preview_counts_whole_spools_and_pending_pairs(self):
+        l=environment();l.execute('''
+            graph=assert(G.create(graph,'a',carEnd('v'),bodyEnd('a',1),'spool','Base.Rope','alice',32,true))
+            graph=assert(G.create(graph,'b',bodyEnd('a',1),bodyEnd('b',2),'spool','Base.Rope','alice',32,true))
+            add('c',carEnd('v'),bodyEnd('c',3),32,'Base.HeavyChain')
+            add('d',carEnd('v'),bodyEnd('d',4))
+            graph=assert(G.extend(graph,'d',graph.links.d.revision,'extra','alice'))
+            local index=assert(G.index(graph))
+            local entries={{id='a'},{id='c'},{id='d'}}
+            local ropes,chains=G.returnsFor(graph,index,entries)
+            assert(ropes==2 and chains==1)
+            entries[4]={id='b'}
+            ropes,chains=G.returnsFor(graph,index,entries)
+            assert(ropes==3 and chains==1)
+            graph.links.d.returning=true
+            assert(G.returnsFor(graph,index,entries)==nil)
+        ''')
+
     def test_branch_order_reversed_links_joints_and_independent_vehicle_roots(self):
         l=environment();l.execute('''            local joint={kind='joint',key='knot',x=1,y=0,z=0}
             add('root',bodyEnd('A'),carEnd('V'))
@@ -39,6 +57,7 @@ class LinkGraphTests(unittest.TestCase):
             local front=carEnd('V');front.point='front'
             add('other',front,bodyEnd('C'))
             local index=assert(G.index(graph))
+            assert(G.tractorFor(graph,index,graph.links.tail).key=='V')
             local branch=G.branch(graph,index,'root','b')
             assert(table.concat(branch.ids,',')=='root,middle,tail')
             assert(#branch.bodies==2 and branch.bodies[1].key=='A' and branch.bodies[2].key=='B')

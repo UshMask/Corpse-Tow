@@ -1,7 +1,21 @@
 -- One authority transaction at a time. Only immutable native save snapshots leave the game thread.
 local Jobs={}
 local active
+-- A position checkpoint may finish after cancellation. Acknowledge its
+-- revision first, then decline any subsequent inventory/topology change.
+function Jobs.cancellation()
+    if active and active.thread==coroutine.running() and not active.committed then
+        return active.cancelled
+    end
+end
+function Jobs.beforeIntent(check)
+    if active and active.thread==coroutine.running() and not active.committed then
+        active.checkIntent=check
+    end
+end
 function Jobs.call(name,...)
+    local checkpoint=name=='writePositions'
+    if checkpoint then name='write' end
     local native=CVPEquipmentPersistence
     if not active or coroutine.running()~=active.thread then
         -- Java exposure can log an exception and return nil despite a successful
@@ -16,17 +30,22 @@ function Jobs.call(name,...)
         end
         return pcall(native[name],...)
     end
+    if name=='write' and not checkpoint and not active.committed then
+        local why=active.cancelled or (active.valid and active.valid())
+            or (active.checkIntent and active.checkIntent())
+        if why then return false,why end
+    end
     local fn=native[name..'Async'];if not fn then return false,'asynchronous persistence unavailable' end
     local ok,ticket=pcall(fn,...);if not ok then return false,tostring(ticket) end
     -- Java exposure can log an exception and return nil despite a successful pcall.
     if ticket==nil then return false,'equipment backend unavailable' end
-    if name=='write' then active.committed=true end
+    if name=='write' and not checkpoint then active.committed=true;active.checkIntent=nil end
     while true do
         local checked,state=pcall(native.poll,ticket)
         if not checked then return false,tostring(state) end
         if state~=0 and state~=1 then return false,'equipment checkpoint not acknowledged' end
         if state==1 then
-            if active.cancelled and not active.committed then return false,active.cancelled end
+            if not checkpoint and active.cancelled and not active.committed then return false,active.cancelled end
             local done,result=pcall(native.result,ticket)
             if not done then return false,tostring(result) end
             if result==nil then return false,'equipment checkpoint not acknowledged' end

@@ -1,6 +1,6 @@
 name=Corpse Tow [B42]
 id=CorpseProxyLab
-modversion=0.8.4
+modversion=0.8.5
 versionMin=42.21
 require=\ZombieBuddy
 javaJarFile=media/java/CorpseProxyWorld.jar

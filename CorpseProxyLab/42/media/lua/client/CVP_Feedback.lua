@@ -95,6 +95,50 @@ function F.draw()
         tm:DrawStringCentre(UIFont.Small,x+1,y+1,text,0,0,0,1)
         tm:DrawStringCentre(UIFont.Small,x,y,text,1,.9,.3,1)
     end
+    -- Reserve player status lines before placing optional world markers.
+    for id=0,getNumActivePlayers()-1 do local p=getSpecificPlayer(id)
+        local w=IsoCamera.getScreenWidth(id)
+        local cx=IsoCamera.getScreenLeft(id)+w/2
+        local y=IsoCamera.getScreenTop(id)+60
+        local function line(s)
+            label(id,cx,y,s)
+            y=y+20
+        end
+        local function status(s)
+            if not tm.MeasureStringX or tm:MeasureStringX(UIFont.Small,s)<=w-24 then line(s);return end
+            local row='';local start=1
+            while start<=#s do
+                local stop=string.find(s,' ',start,true) or (#s+1)
+                local word=string.sub(s,start,stop-1)
+                local candidate=row=='' and word or row..' '..word
+                if row~='' and tm:MeasureStringX(UIFont.Small,candidate)>w-24 then
+                    line(row);row=word
+                else row=candidate end
+                start=stop+1
+            end
+            if row~='' then line(row) end
+        end
+        local notice=F.wear[id]
+        if notice and getTimestampMs()<notice.expires then
+            status(getText(notice.stage==1 and 'IGUI_CVP_WearSkeleton' or 'IGUI_CVP_WearGone',tostring(notice.count)))
+        end
+        local token=F.active[p] or F.last[p]
+        if token and (not token.finished or getTimestampMs()<token.expires)
+            and (not token.finished or token.reason or showSuccess()) then
+            local keys={detach='IGUI_CVP_ReleaseProgress',cargo='IGUI_CVP_CargoProgress',collect='IGUI_CVP_CollectProgress',reconnect='IGUI_CVP_ReconnectProgress',bodies='IGUI_CVP_BodiesProgress',rewire='IGUI_CVP_RewireProgress'}
+            local text=getText(keys[token.kind] or 'IGUI_CVP_TieProgress',tostring(token.done),tostring(token.total))
+            if token.finished and not token.reason and token.notice then text=getText(token.notice) end
+            if token.phase and not token.finished then text=text..' — '..getText(token.phase) end
+            if not token.finished then text=text..' — '..getText('IGUI_CVP_RightClickStops') end
+            status(text)
+            if token.reason then status(getText(token.reason)) end
+        end
+        if token and token.finished and not token.reason and token.endpoint and now<token.expires-4800 and showSuccess() then
+            local options=PZAPI and PZAPI.ModOptions and PZAPI.ModOptions:getOptions('CorpseProxyLab')
+            local setting=options and options:getOption('ShowHighlights')
+            if not setting or setting:getValue() then local e=token.endpoint;local x,y=project(e.x,e.y,e.z,id);label(id,x,y,'○') end
+        end
+    end
     for id,preview in pairs(F.previews) do
         local options=PZAPI and PZAPI.ModOptions and PZAPI.ModOptions:getOptions('CorpseProxyLab')
         local setting=options and options:getOption('ShowHighlights')
@@ -110,29 +154,6 @@ function F.draw()
             if preview.ordered then for n,b in ipairs(preview.bodies) do
                 if b:getSquare() then local x,y=project(b:getX(),b:getY(),b:getZ(),id);label(id,x,y,tostring(n)) end
             end end
-        end
-    end
-    for id=0,getNumActivePlayers()-1 do local p=getSpecificPlayer(id)
-        local notice=F.wear[id]
-        if notice and getTimestampMs()<notice.expires then
-            label(id,IsoCamera.getScreenLeft(id)+IsoCamera.getScreenWidth(id)/2,IsoCamera.getScreenTop(id)+60,
-                getText(notice.stage==1 and 'IGUI_CVP_WearSkeleton' or 'IGUI_CVP_WearGone',tostring(notice.count)))
-        end
-        local token=F.active[p] or F.last[p]
-        if token and token.finished and not token.reason and token.endpoint and now<token.expires-4800 and showSuccess() then
-            local options=PZAPI and PZAPI.ModOptions and PZAPI.ModOptions:getOptions('CorpseProxyLab')
-            local setting=options and options:getOption('ShowHighlights')
-            if not setting or setting:getValue() then local e=token.endpoint;local x,y=project(e.x,e.y,e.z,id);label(id,x,y,'○') end
-        end
-        if token and (not token.finished or getTimestampMs()<token.expires)
-            and (not token.finished or token.reason or showSuccess()) then
-            local keys={detach='IGUI_CVP_ReleaseProgress',cargo='IGUI_CVP_CargoProgress',collect='IGUI_CVP_CollectProgress',reconnect='IGUI_CVP_ReconnectProgress',bodies='IGUI_CVP_BodiesProgress',rewire='IGUI_CVP_RewireProgress'}
-            local text=getText(keys[token.kind] or 'IGUI_CVP_TieProgress',tostring(token.done),tostring(token.total))
-            if token.finished and not token.reason and token.notice then text=getText(token.notice) end
-            if token.phase and not token.finished then text=text..' — '..getText(token.phase) end
-            if not token.finished then text=text..' — '..getText('IGUI_CVP_RightClickStops') end
-            if token.reason then text=text..' — '..getText(token.reason) end
-            label(id,IsoCamera.getScreenLeft(id)+IsoCamera.getScreenWidth(id)/2,IsoCamera.getScreenTop(id)+80,text)
         end
     end
 end

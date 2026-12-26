@@ -1,6 +1,6 @@
 # Разработка
 
-## Сборка 0.8.4 на Windows
+## Сборка 0.8.5 на Windows
 
 Работайте из каталога, где лежат этот [README](../README.md) и [tools/build_compat.py](../tools/build_compat.py). Нужны Python 3.10+, JDK 25, Project Zomboid 42.23.0 с комплектным JRE, ZombieBuddy и Viewpoint. Для компиляции встроенного адаптера нужен JAR Viewpoint. При игре мод камеры необязателен.
 
@@ -15,15 +15,19 @@ $inputs = @(
     '--zombie-buddy', "$items\3619862853\mods\ZombieBuddy\libs\ZombieBuddy.jar",
     '--viewpoint', "$items\3809306528\mods\Viewpoint\42\media\java\client\Viewpoint.jar"
 )
-python tools/build_compat.py @inputs --out ..\build-084
+python tools/build_compat.py @inputs --out ..\build-085
 ```
 
-Команда создаёт `CorpseProxyWorld.jar`, `CorpseTow-0.8.4.zip`, `manifest.json` и каталог журналов. В ZIP входит только игровой комплект `Contents/mods/CorpseProxyLab`. Установка, запуск игры и отправка файлов отсутствуют.
+Команда создаёт `CorpseProxyWorld.jar`, `CorpseTow-0.8.5-candidate-<коммит>.zip`, `package-info.json`, `manifest.json` и каталог журналов. В ZIP входит только игровой комплект `Contents/mods/CorpseProxyLab`. Установка, запуск игры и отправка файлов отсутствуют.
+
+В имени кандидата указаны 10 символов коммита, при локальных изменениях добавляется `-dirty`. Без Git используется `local`. В package-info.json записаны полная ревизия, состояние исходников мода и упаковщика, имя ZIP, число файлов и SHA-256 архива и JAR. Флаг `--release-name` убирает суффикс при известной чистой ревизии этих файлов. Он не запускает проверки или публикацию.
+
+При неизменном Java-коде можно упаковать уже выпущенный JAR через `tools.build_compat.package(out, bridge)` с двумя путями pathlib.Path и новым пустым каталогом out. Сначала сверить исходники и SHA-256 с [записью выпуска](RELEASE_STATUS.md). Так подготовлен первый кандидат 0.8.5.
 
 ## Целевые проверки по отдельному запросу
 
 ```powershell
-python tools/build_compat.py @inputs --out ..\checked-084 --check-compat
+python tools/build_compat.py @inputs --out ..\checked-085 --check-compat
 ```
 
 Ключ `--check-compat` запускает [17 проверок](COMPATIBILITY_42_23.md) на только что собранном JAR. ZIP формируется после их успешного завершения. Для каждого запуска выделен свой домашний и временный каталог. Проверка часов скелетов использует минимальный `media/lua/shared/defines.lua` для инициализации SandboxOptions. Для проверки шейдеров нужен OpenGL.
@@ -38,7 +42,7 @@ python tools/build_compat.py @inputs --out ..\checked-084 --check-compat
 
 ## Справка по прежнему внутреннему окружению
 
-Далее описан отдельный рабочий каталог с меню `Мод.cmd`, профилями и полигоном. Эти команды используют исходники того каталога. В самостоятельной копии 0.8.4 их нет. Для текущей версии используйте команды выше.
+Далее описан отдельный рабочий каталог с меню `Мод.cmd`, профилями и полигоном. Эти команды используют исходники того каталога. В самостоятельных копиях 0.8.4 и 0.8.5 их нет. Для текущей версии используйте команды выше.
 
 ## Рабочий процесс через меню
 

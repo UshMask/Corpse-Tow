@@ -127,6 +127,41 @@ function G.branch(graph,index,id,side)
     end
     return branch
 end
+-- A validated chain has at most one tractor. Walk outwards on each
+-- side without collecting cargo or crossing into a sibling train.
+function G.tractorFor(graph,index,link)
+    for _,side in ipairs(sides) do
+        local id,e=link.id,link[side]
+        while e.kind=='body' or e.kind=='joint' do
+            local edges=index.nodes[e.kind..':'..e.key].edges
+            local edge=edges[1].id~=id and edges[1] or edges[2]
+            if not edge then break end
+            id=edge.id
+            e=graph.links[id][edge.side=='a' and 'b' or 'a']
+        end
+        if G.tractor(e) then return e end
+    end
+end
+-- One shared spool returns only when all its sections are selected.
+-- Pending pairs do not expose individual receipts to remote clients.
+function G.returnsFor(graph,index,entries)
+    local selected,counts={},{}
+    local ropes,chains=0,0
+    for _,entry in ipairs(entries) do
+        local link=graph.links[entry.id]
+        if not link or link.returning then return nil end
+        if not selected[link.id] then
+            selected[link.id]=true
+            local key=link.equipment
+            counts[key]=(counts[key] or 0)+1
+            if counts[key]==#index.spools[key].ids then
+                if link.material=='Base.Rope' then ropes=ropes+1 else chains=chains+1 end
+            end
+            if link.extension then ropes=ropes+1 end
+        end
+    end
+    return ropes,chains
+end
 function G.withinLimit(idx,id,maxBodies)
     if maxBodies==0 or maxBodies==math.huge then return true end
     maxBodies=maxBodies or 32

@@ -67,7 +67,8 @@ function M.hint(option,text)
 end
 function M.highlight(option,bodies,vehicle,ordered,endpoints)
     local options=PZAPI and PZAPI.ModOptions and PZAPI.ModOptions:getOptions('CorpseProxyLab')
-    if options and not options:getOption('ShowHighlights'):getValue() then return end
+    local highlights=options and options:getOption('ShowHighlights')
+    if highlights and not highlights:getValue() then return end
     local rows={}
     for _,body in ipairs(bodies) do
         local row={}
@@ -157,16 +158,36 @@ function M.vehicleScreenHit(car,x,y)
     end
     return false
 end
+-- Optional APIs differ between Java and Kahlua. Isolate a missing
+-- polygon method without losing screen-space or native picking.
+local function polygonHit(car,x,y)
+    local poly=car:getPoly()
+    return poly:containsPoint(x,y)
+end
+local function projectedHit(car)
+    return M.vehicleScreenHit(car)
+end
+local warned={}
+local function tryHit(mode,fn,...)
+    local ok,hit=pcall(fn,...)
+    if ok then return hit==true end
+    if not warned[mode] then
+        warned[mode]=true
+        print('[CVP picking] '..mode..' unavailable: '..tostring(hit))
+    end
+    return false
+end
 function M.viewpointVehicle(p)
     local mouse=Viewpoint and Viewpoint.Mouse
     if not mouse or not mouse.worldX or not mouse.worldY then return end
-    local x,y=mouse.worldX(),mouse.worldY()
+    local okX,x=pcall(mouse.worldX);local okY,y=pcall(mouse.worldY)
+    if not okX or not okY then return end
     if type(x)~='number' or type(y)~='number' or x~=x or y~=y then return end
     local vehicles=getCell():getVehicles():iterator();local found
     while vehicles:hasNext() do local car=vehicles:next()
         if car:getSquare() and math.floor(car:getZ())==math.floor(p:getZ())
             and (car:getX()-p:getX())^2+(car:getY()-p:getY())^2<=144
-            and (car:getPoly():containsPoint(x,y) or M.vehicleScreenHit(car)) then
+            and (tryHit('polygon',polygonHit,car,x,y) or tryHit('projection',projectedHit,car)) then
             -- Overlapping vehicles are ambiguous; do not choose by list order.
             if found then return end
             found=car

@@ -3,7 +3,7 @@ import unittest
 
 
 class VehicleLoadTests(unittest.TestCase):
-    def test_force_queue_and_load_ramp(self):
+    def test_force_queue_and_impulse_budget(self):
         """Resistance through B42's force queue, including the 100 Hz consume/clear step.
 
         This models the inspected Java queue contract, not a running Bullet car/engine.
@@ -43,7 +43,8 @@ class VehicleLoadTests(unittest.TestCase):
          local frame,step=1,1
          while math.min(frame/fps,step/100)<=2+1e-8 do
           if frame/fps<=step/100+1e-8 then
-           (apply or Load.apply)(v,75*count,1/fps);frame=frame+1
+           -- Reference sliding force in N. The solver supplies a dynamic reaction in game.
+           (apply or Load.apply)(v,75*9.81*.65*count,1/fps);frame=frame+1
           else
            -- Native code converts the queued vector to force * 30, then consumes it
            -- for one 0.01-second step. Further substeps receive no queued force.
@@ -93,7 +94,7 @@ class VehicleLoadTests(unittest.TestCase):
         print('PASS body count, terrain, vehicle mass, 30/60/120/240 FPS, reverse/diagonal, zero speed/time, huge loads, local physics owner')
         ''')
 
-    def test_tension_ramp_is_smooth_and_frame_rate_independent(self):
+    def test_legacy_tension_helper_only(self):
         from pathlib import Path
         from lupa.lua51 import LuaRuntime
         L = LuaRuntime()
@@ -115,7 +116,7 @@ class VehicleLoadTests(unittest.TestCase):
          assert(Load.tension(r,false,1/fps)==0,'slack must stop resistance immediately')
          assert(Load.tension(r,true,0)==0,'pause must not increase load')
         end
-        print('PASS gradual load at 30/60/120 FPS, immediate slack release and pause')
+        print('PASS historical ramp helper only, not the live solver')
         """)
 
 

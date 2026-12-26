@@ -33,7 +33,8 @@ function Load.refresh(r,now)
         end
     end
 end
--- An unloaded body contributes no resistance; tension builds over about half a second.
+-- Legacy model kept for historical comparisons. Runtime resistance uses
+-- the group's solver reaction, not this ramp.
 function Load.blend(dt) return 1-math.exp(-math.max(0,dt)/0.2) end
 function Load.tension(r,taut,dt,blend)
     if not taut then r.loadMass=0;return 0 end
@@ -99,5 +100,7 @@ function Load.apply(vehicle,forceN,dt,ageMs)
     -- The payload already encodes solver reaction; do not amplify it by terrain.
     local amount=Load.impulse(forceN,speed,vehicle:getMass(),dt)
     if amount>0 then CVPWorldNative.applyVehicleResistance(vehicle,amount/nativeImpulseScale) end
+    -- Requested impulse before Java accounts for pending braking in the queue.
+    return amount,speed
 end
 return Load

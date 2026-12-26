@@ -78,10 +78,29 @@ def check(args, javac, jar, bridge, deps):
             run(out, label, cmd, cwd)
 
 
-def package(out, bridge):
+def source_revision():
+    try:
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=ROOT, text=True,
+                                           stderr=subprocess.DEVNULL).strip()
+        head = git("rev-parse", "HEAD")
+        dirty = bool(git("status", "--porcelain", "--untracked-files=all", "--", "CorpseProxyLab", "tools/build_compat.py"))
+        return head, dirty
+    except (OSError, subprocess.CalledProcessError):
+        return None, None
+
+
+def package(out, bridge, *, release_name=False):
     version = next(line.split("=", 1)[1] for line in (MOD / "42/mod.info").read_text(
         encoding="utf-8").splitlines() if line.startswith("modversion="))
-    archive = out / f"CorpseTow-{version}.zip"
+    head, dirty = source_revision()
+    label = head[:10] if head else "local"
+    if dirty:
+        label += "-dirty"
+    if release_name and (not head or dirty):
+        raise ValueError("Release naming needs a clean, identifiable source commit")
+    suffix = "" if release_name else f"-candidate-{label}"
+    archive = out / f"CorpseTow-{version}{suffix}.zip"
     files = {"42/media/java/CorpseProxyWorld.jar": bridge}
     for path in (MOD / "42/mod.info", MOD / "common/.keep", MOD / "42/media/sandbox-options.txt",
                  *(MOD / "42/media/lua").rglob("*.lua"), *(MOD / "42/media/lua").rglob("*.json"),
@@ -95,6 +114,11 @@ def package(out, bridge):
             z.writestr(entry, data)
             manifest.append(dict(path=entry, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()))
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    record = dict(version=version, sourceCommit=head, sourceModified=dirty,
+                  archive=archive.name, files=len(manifest),
+                  archiveSHA256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+                  jarSHA256=hashlib.sha256(bridge.read_bytes()).hexdigest())
+    (out / "package-info.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     print(f"{archive} ({len(manifest)} files)")
 
 
@@ -103,6 +127,7 @@ def main():
     for name in ("game", "jdk", "zombie-buddy", "viewpoint", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--check-compat", action="store_true")
+    parser.add_argument("--release-name", action="store_true", help="omit the candidate suffix without publishing")
     parser.add_argument("--ledger", type=Path, action="append", default=[])
     args = parser.parse_args()
     args.game, args.jdk, args.out = args.game.resolve(), args.jdk.resolve(), args.out.resolve()
@@ -127,7 +152,7 @@ def main():
     run(out, "jar", [jar, "--create", "--file", bridge, "-C", classes, "."])
     if args.check_compat:
         check(args, javac, jar, bridge, deps)
-    package(out, bridge)
+    package(out, bridge, release_name=args.release_name)
 
 
 if __name__ == "__main__":

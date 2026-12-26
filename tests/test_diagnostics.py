@@ -39,6 +39,38 @@ class DiagnosticsTests(unittest.TestCase):
             assert(#snapshot.phases == 0 and #snapshot.counters == 0)
         ''')
 
+    def test_trace_bounded_and_detached_from_live_solver(self):
+        lua=self.fixture()
+        lua.execute('''
+            local D=__diag
+            local solve=Sim.solveGroup
+            local load=require 'CVP_Load'
+            local apply=load.apply
+            D.enable({towing=true,vehicleId=17,samples=16})
+            link(C,A,rope);link(A,B,chain)
+            for i=1,24 do car.x=car.x+.05;run() end
+            local trace=D.snapshot().towing
+            assert(#trace.rows==16 and trace.dropped>0)
+            local found=false
+            for i,row in ipairs(trace.rows) do
+                assert(row.sequence==trace.dropped+i and row.vehicle==17)
+                if row.kind=='solve' then
+                    assert(row.bodies==2 and row.branchForceN>=0);found=true
+                end
+            end
+            assert(found);D.reset();assert(#D.snapshot().towing.rows==0)
+            local velocity={x=function() return 10 end,z=function() return 0 end}
+            local vehicle={getId=function() return 17 end,getMass=function() return 1200 end,
+                getLinearVelocity=function() return velocity end}
+            CVPWorldNative.applyVehicleResistance=function(_,amount) requested=amount end
+            load.apply(vehicle,400,.01,625)
+            local sample=D.snapshot().towing.rows[1]
+            assert(sample.kind=='apply' and sample.inputN==400 and sample.ageMs==625)
+            assert(math.abs(sample.requestedNs-2)<1e-8 and math.abs(requested*.3-2)<1e-8)
+            assert(#trace.rows==16)
+            D.disable();assert(Sim.solveGroup==solve and load.apply==apply)
+        ''')
+
     def test_enable_records_aggregates_and_disable_restores_exact_methods(self):
         lua = self.fixture()
         lua.execute('''

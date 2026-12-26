@@ -44,6 +44,20 @@ function Context:permission(link)
     return not World.canDetach(p,{owner=owner}) and 'IGUI_CVP_OtherOwner' or nil
 end
 
+function Context:motionReason(link)
+    local tow=G.tractorFor(self.graph,self.index,link)
+    if not tow then return end
+    local host=self.api.host
+    if tow.kind=='horse' then
+        local horse=host.horse(tow)
+        if horse and not horse:isDead() and not Horse.stopped(horse) then return 'IGUI_CVP_StopHorse' end
+    else
+        local car=host.vehicle(tow)
+        if not car then return 'IGUI_CVP_VehicleUnavailable' end
+        if math.abs(car:getCurrentSpeedKmHour())>1 then return 'IGUI_CVP_StopVehicle' end
+    end
+end
+
 function Context:bodyReason(body)
     return body and body:isPlayer() and not World.playerBodiesAllowed() and 'IGUI_CVP_PlayerBodiesDisabled'
         or body and (World.foreignTowed(body) or body:isBeingGrappled() or body:getModData().CVPTether) and 'IGUI_CVP_Unavailable' or nil
@@ -74,6 +88,7 @@ function Context:endMenu(parent,link,side,primary,choiceParent,choiceLabel,skipR
     local body=e.kind=='body' and api.host.body(e);local car=e.kind=='vehicle' and api.host.vehicle(e)
     local why=self:permission(link) or not sample and 'IGUI_CVP_Unavailable'
     if e.kind=='held' and e.holder~=owner then why='IGUI_CVP_LinkHeldByOther' end
+    local removalWhy=why or self:motionReason(link)
     local editWhy=why or link.returning and 'IGUI_CVP_LinkReturnPending'
     local function command(op) return function() actions:command(p,link.id,link.revision,side,op,nil,self.finish) end end
     local actionParent=choiceParent or parent;local selectedOption
@@ -84,7 +99,7 @@ function Context:endMenu(parent,link,side,primary,choiceParent,choiceLabel,skipR
         selectedOption=self:option(actionParent,choiceLabel or getText(link.material=='Base.Rope' and 'IGUI_CVP_DropHeldRope' or 'IGUI_CVP_DropHeldChain'),editWhy,command('drop'),nil,nil,sample and {sample},primary)
         Menu.hint(selectedOption,getText(link.material=='Base.Rope' and 'IGUI_CVP_HeldRopeHint' or 'IGUI_CVP_HeldChainHint'))
     elseif not skipRelease then
-        selectedOption=self:option(actionParent,choiceLabel or getText('IGUI_CVP_LinkRelease'),editWhy,command('release'),body and {body},car,sample and {sample},primary)
+        selectedOption=self:option(actionParent,choiceLabel or getText('IGUI_CVP_LinkRelease'),editWhy or removalWhy,command('release'),body and {body},car,sample and {sample},primary)
         Menu.hint(selectedOption,getText('IGUI_CVP_ReleaseEndHint'))
     end
     local affected,points={},{linkId=link.id,bindingA=Presentation.bindingId(link,'a'),bindingB=Presentation.bindingId(link,'b')};local vehicle
@@ -109,7 +124,7 @@ function Context:endMenu(parent,link,side,primary,choiceParent,choiceLabel,skipR
     elseif choiceParent then Menu.highlight(selectedOption,affected,vehicle,false,points) end
     local removeKey=link.material~='Base.Rope' and 'IGUI_CVP_LinkRemoveChain'
         or (link.allocation or link.extension) and 'IGUI_CVP_LinkRemoveRopeSection' or 'IGUI_CVP_LinkRemoveRope'
-    local remove=self:option(parent,getText(removeKey),why,command('remove'),affected,vehicle,points,false)
+    local remove=self:option(parent,getText(removeKey),removalWhy,command('remove'),affected,vehicle,points,false)
     local remaining=link.allocation and #index.spools[link.equipment].ids-1 or 0
     Menu.hint(remove,remaining>0 and getText('IGUI_CVP_RemoveSharedHint',tostring(remaining))
         or link.returning and getText('IGUI_CVP_ResumeReturnHint')
@@ -306,9 +321,10 @@ function Context:bodyMenu(b,n)
     if #edges>0 then
         local ends={};local why
         for _,edge in ipairs(edges) do local link=graph.links[edge.id]
-            why=why or self:permission(link)
+            why=why or self:permission(link) or link.returning and 'IGUI_CVP_LinkReturnPending'
             ends[#ends+1]={id=link.id,revision=link.revision,side=edge.side}
         end
+        why=why or self:motionReason(graph.links[edges[1].id])
         local middle=#edges>1
         local opt=self:option(parent,getText(middle and 'IGUI_CVP_DetachBodyMiddle' or 'IGUI_CVP_DetachBody'),why,function()
             actions:release(p,{ends[1]},self.finish)
@@ -458,6 +474,7 @@ function Context:tractorMenu(car,isHorse)
     local parent=scope.root;local ends={}
     local visualCar=not isHorse and car or nil
     local tractorPoint=api.host.sample(ref)
+    if not tractorPoint then return end
     local tractorWhy=isHorse and (not Horse.enabled() and 'IGUI_CVP_HorseDisabled' or not Horse.stopped(car) and 'IGUI_CVP_StopHorse')
         or not isHorse and math.abs(car:getCurrentSpeedKmHour())>1 and 'IGUI_CVP_StopVehicle' or nil
     local edges=isHorse and (index.byHorse[ref.key] or {}) or index.byVehicle[ref.key] or index.byVehicle[car:getModData().CVPVehicleKey] or {}
@@ -475,9 +492,17 @@ function Context:tractorMenu(car,isHorse)
         local useRope,commonWhy,ropeWhy=choice.useRope,choice.commonWhy,choice.ropeWhy
         local area,ropeTargets=choice.area,choice.ropeTargets
         local sharedBodies,groupedBodies=selected,selected
+        local sharedCost,groupedCost
         if area then
-            sharedBodies=not (self.common or ropeWhy) and actions:ropePreview(p,ref,ropeTargets,false,area,#ropes,index) or {}
-            groupedBodies=not (self.common or ropeWhy) and actions:ropePreview(p,ref,ropeTargets,true,area,#ropes,index) or {}
+            sharedBodies,groupedBodies={},{}
+            if not self.common and not ropeWhy then
+                sharedBodies,sharedCost=actions:ropePreview(p,ref,ropeTargets,false,area,#ropes,index)
+                groupedBodies,groupedCost=actions:ropePreview(p,ref,ropeTargets,true,area,#ropes,index)
+            end
+        end
+        local function ropeHint(key,bodies,cost)
+            if not cost then return getText(key) end
+            return getText('IGUI_CVP_RopeEstimate',tostring(#bodies),tostring(cost))..' <LINE> '..getText(key)
         end
         local function ropeOption(parent,label,separate,primary,bodies,ends)
             local why=ropeWhy or area and #bodies==0 and 'IGUI_CVP_NoNearby'
@@ -487,14 +512,14 @@ function Context:tractorMenu(car,isHorse)
             end,bodies,visualCar,ends,primary)
         end
         local shared=ropeOption(methods,getText('IGUI_CVP_SharedMethod'),false,false,sharedBodies,{tractorPoint})
-        Menu.hint(shared,getText('IGUI_CVP_SharedRopeHint'))
+        Menu.hint(shared,ropeHint('IGUI_CVP_SharedRopeHint',sharedBodies,sharedCost))
         local primaryLabel=getText(#edges>0 and 'IGUI_CVP_AddNearestBodies' or 'IGUI_CVP_TieNearestBodies')
         if useRope then
             local opt=ropeOption(parent,primaryLabel,true,true,groupedBodies,{tractorPoint})
-            if opt then Menu.hint(opt,getText('IGUI_CVP_SeparateTrainsHint')) end
+            if opt then Menu.hint(opt,ropeHint('IGUI_CVP_SeparateTrainsHint',groupedBodies,groupedCost)) end
         end
         local grouped=ropeOption(methods,getText('IGUI_CVP_TieSeparateTrains'),true,false,groupedBodies)
-        Menu.hint(grouped,getText('IGUI_CVP_SeparateTrainsHint'))
+        Menu.hint(grouped,ropeHint('IGUI_CVP_SeparateTrainsHint',groupedBodies,groupedCost))
         local items,why=choice.items,choice.why
         if not useRope and #targets>0 then
             self:option(parent,primaryLabel,why,
@@ -552,10 +577,14 @@ function Context:tractorMenu(car,isHorse)
         -- A train ends at the car: other roots are independent choices.
         local roots={};for _,edge in ipairs(edges) do roots[#roots+1]=edge end
         table.sort(roots,function(a,b) return a.id<b.id end)
-        local trains,allBodies,removeAll={},{},{};local allWhy,releaseWhy
+        local trains,allBodies,removeAll={},{},{}
+        local moving=isHorse and not Horse.stopped(car) and 'IGUI_CVP_StopHorse' or not isHorse and tractorWhy or nil
+        local allWhy,releaseWhy=moving,moving
         for _,root in ipairs(roots) do
-            releaseWhy=releaseWhy or self:permission(graph.links[root.id])
-            local train={root={id=root.id,revision=graph.links[root.id].revision,side=root.side},bodies={},count=0}
+            local first=graph.links[root.id]
+            local reason=moving or self:permission(first) or first.returning and 'IGUI_CVP_LinkReturnPending'
+            releaseWhy=releaseWhy or reason
+            local train={reason=reason,root={id=root.id,revision=graph.links[root.id].revision,side=root.side},bodies={},count=0}
             local branch=G.branch(graph,index,root.id,root.side)
             for _,id in ipairs(branch.ids) do allWhy=allWhy or self:permission(graph.links[id]) end
             train.count=#branch.bodies
@@ -585,12 +614,19 @@ function Context:tractorMenu(car,isHorse)
         if #trains>1 then for i,train in ipairs(trains) do
             local label=train.count==0 and getText('IGUI_CVP_EmptyTether',getText(Menu.labels[graph.links[train.root.id].material]))
                 or getText('IGUI_CVP_TrainChoice',tostring(i),tostring(train.count))
-            self:option(choices,label,self:permission(graph.links[train.root.id]),
+            self:option(choices,label,train.reason,
                 function() actions:release(p,{train.root},self.finish,false,'cargo') end,train.bodies,visualCar)
         end end
         local dismantle=self:option(parent,getText('IGUI_CVP_DismantleAll'),allWhy,
             function() actions:release(p,removeAll,self.finish,true) end,allBodies,visualCar)
-        Menu.hint(dismantle,getText('IGUI_CVP_DismantleAllHint'))
+        local hint=getText('IGUI_CVP_DismantleAllHint')
+        local ropes,chains=G.returnsFor(graph,index,removeAll)
+        if ropes then
+            hint=getText('IGUI_CVP_ReturnEstimate',tostring(ropes),tostring(chains))..' <LINE> '..hint
+        else
+            hint=getText('IGUI_CVP_ResumeReturnHint')..' <LINE> '..hint
+        end
+        Menu.hint(dismantle,hint)
     end
 
 end

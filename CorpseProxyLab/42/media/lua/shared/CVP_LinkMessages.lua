@@ -4,6 +4,7 @@ local messages={
     ['rope exhausted']='IGUI_CVP_RopeExhausted',['shared rope']='IGUI_CVP_SharedRopeExtend',
     ['towing disabled']='IGUI_CVP_TowingDisabled',['not owner']='IGUI_CVP_OtherOwner',
     ['stop vehicle']='IGUI_CVP_StopVehicle',['material unavailable']='IGUI_CVP_NeedGear',
+    ['endpoint moved during save']='IGUI_CVP_BodyMoved',
     ['first endpoint moved']='IGUI_CVP_BodyMoved',['stale connection']='IGUI_CVP_ConnectionChanged',
     ['attachment expired']='IGUI_CVP_QueueTimeout',['endpoint not reachable']='IGUI_CVP_NoPath',
     ['target not reachable']='IGUI_CVP_NoPath',['endpoint unloaded']='IGUI_CVP_Unavailable',

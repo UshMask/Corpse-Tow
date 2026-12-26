@@ -17,6 +17,11 @@ def service(saved=None):
         enabled=true;limit=32;blocked=false;clock=0;ids=0;resolveCalls=0
         host={now=function() return clock end,uuid=function() ids=ids+1;return 'link-id-'..ids end,
             actor=function(p) return {key=p.key,x=p.x,y=p.y,z=p.z,alive=p.alive,onFoot=p.onFoot,allowOthers=p.others} end,
+            vehicle=function(ref)
+                if ref.key=='car' and targets.car then
+                    return {getCurrentSpeedKmHour=function() return speed or 0 end}
+                end
+            end,
             enabled=function() return enabled end,maxBodies=function() return limit end,
             canReach=function(p,e) return not blocked end,
             resolve=function(ref,p)
@@ -52,6 +57,45 @@ def service(saved=None):
 
 
 class LinkServiceTests(unittest.TestCase):
+    def test_tail_release_and_removal_require_stationary_vehicle(self):
+        l=service();l.execute('''
+            create({kind='vehicle',key='car'});player.x=0;speed=-2
+            for _,op in ipairs({'release','remove'}) do
+                local ok,why=command(op,'a')
+                assert(not ok and why=='stop vehicle')
+                assert(E.get(S.graph.links[linkID].equipment)==original)
+            end
+            speed=1;assert(command('remove','a'));assert(original.owner==source)
+        ''')
+
+    def test_cancel_during_position_write_keeps_ack_and_original(self):
+        from test_save_jobs import DELAY
+        l=service();l.execute("create();S.dirty=true;revision=S.persistedRevision")
+        l.execute(DELAY);l.execute('''
+            local job=Jobs.new(function() return command('remove') end,
+                function(ok,why) answer={ok=ok,why=why} end,
+                function() if cancelled then return 'cancelled' end end)
+            assert(not Jobs.advance(job) and not job.committed)
+            cancelled=true;drain(job)
+            assert(not answer.ok and answer.why=='cancelled')
+            assert(S.persistedRevision==revision+1 and not S.dirty)
+            assert(E.links().revision==S.persistedRevision)
+            assert(E.get(S.graph.links[linkID].equipment)==original)
+            assert(command('remove') and original.owner==source)
+        ''')
+
+    def test_vehicle_moves_during_return_identity_checkpoint(self):
+        from test_save_jobs import DELAY
+        l=service();l.execute("create({kind='vehicle',key='car'});player.x=0")
+        l.execute(DELAY);l.execute('''
+            local job=Jobs.new(function() return command('remove','a') end,
+                function(ok,why) answer={ok=ok,why=why} end)
+            assert(not Jobs.advance(job) and not job.committed)
+            speed=2;drain(job)
+            assert(not answer.ok and answer.why=='stop vehicle')
+            assert(E.get(S.graph.links[linkID].equipment)==original)
+        ''')
+
     def test_two_endpoint_sequence_uses_authoritative_positions_and_original_item(self):
         l=service();l.execute('''
             local token=assert(S:prepare(player,{kind='body',key='A',x=999,y=999},42))

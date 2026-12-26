@@ -140,6 +140,7 @@ D.unavailable = {}
 function D.enabled() return D.on == true end
 
 function D.reset()
+    D.traceRows={};D.traceTotal=0
     D.phases = {}
     D.phaseOrder = {}
     D.counters = {}
@@ -164,6 +165,8 @@ local function configure(options)
     D.memoryEveryTicks = math.max(1, tonumber(options.memoryEveryTicks) or 120)
     D.clock = type(options.clock) == 'function' and options.clock or defaultClock
     D.notes = options.notes or {}
+    D.traceLimit=options.towing==true and math.floor(D.sampleLimit) or nil
+    D.traceVehicle=tonumber(options.vehicleId)
 end
 D.clock = defaultClock
 
@@ -321,6 +324,43 @@ local function resolveProvider(name)
     return value
 end
 
+-- Optional chronological trace. Save only scalar copies, never world objects.
+local function addTrace(vehicle,row)
+    local id=vehicle:getId()
+    if D.traceVehicle and D.traceVehicle~=id then return end
+    row.vehicle=id
+    row.timeMs=getTimestampMs()
+    D.traceTotal=D.traceTotal+1
+    row.sequence=D.traceTotal
+    D.traceRows[(D.traceTotal-1)%D.traceLimit+1]=row
+end
+local function traceSolve(group,root,steps,h,now,x,y,anchor,ready,blocked,mass)
+    if group.horse or not x or #group.records==0 then return end
+    local taut,connected=0,0
+    for _,r in ipairs(group.records) do
+        if r.taut then taut=taut+1 end
+        if r.loadConnected then connected=connected+1 end
+    end
+    addTrace(group.vehicle,{kind='solve',root=root.id,sampledAt=now,seconds=steps*h,
+        steps=steps,bodies=#group.records,taut=taut,connected=connected,
+        dx=anchor.x-x,dy=anchor.y-y,kmh=group.vehicle:getCurrentSpeedKmHour(),
+        ready=ready,blocked=blocked,correctionOnly=group.correctionOnly,
+        recoverySteps=group.recoverySteps,fallback=group.nativeFallback,
+        iterations=group.solverIterations,residual=group.solverResidual,
+        branchForceN=ready and mass*(9.81*.65) or 0})
+end
+local function traceSnapshot()
+    if not D.traceLimit then return end
+    local rows={}
+    local first=math.max(1,D.traceTotal-D.traceLimit+1)
+    for i=first,D.traceTotal do
+        local copy={}
+        for k,v in pairs(D.traceRows[(i-1)%D.traceLimit+1]) do copy[k]=v end
+        rows[#rows+1]=copy
+    end
+    return {rows=rows,dropped=first-1}
+end
+
 local function installHook(spec)
     local owner = resolveProvider(spec.provider)
     if type(owner) ~= 'table' and type(owner) ~= 'userdata' then
@@ -359,6 +399,23 @@ local function installHook(spec)
         wrapper = function(...)
             D.count(spec.counter or spec.name)
             return original(...)
+        end
+    elseif spec.kind=='towSolve' then
+        wrapper=function(self,group,root,cache,steps,h,now,x,y,anchor,release)
+            local ready,why,mass=original(self,group,root,cache,steps,h,now,x,y,anchor,release)
+            if not pcall(traceSolve,group,root,steps,h,now,x,y,anchor,ready,why,mass) then
+                D.count('towing.traceErrors')
+            end
+            return ready,why,mass
+        end
+    elseif spec.kind=='towImpulse' then
+        wrapper=function(vehicle,force,dt,age)
+            local amount,speed=original(vehicle,force,dt,age)
+            if not pcall(addTrace,vehicle,{kind='apply',inputN=force,seconds=dt,ageMs=age,
+                requestedNs=amount or 0,speedMps=speed,skipped=amount==nil}) then
+                D.count('towing.traceErrors')
+            end
+            return amount,speed
         end
     elseif spec.kind == 'simTick' then
         wrapper = function(self, graph, index, dt, ...)
@@ -570,6 +627,10 @@ function D.enable(options)
     D.reset()
     D.unavailable = {}
     for _, spec in ipairs(BUILTIN_HOOKS) do installHook(spec) end
+    if D.traceLimit then
+        installHook({provider='simulation',key='solveGroup',kind='towSolve'})
+        installHook({provider='load',key='apply',kind='towImpulse'})
+    end
     D.hookCount = #D.installed
     return D.snapshot()
 end
@@ -639,6 +700,7 @@ function D.snapshot()
         memory = memory,
         hooks = {installed = D.hookCount or #D.installed, unavailable = unavailable},
         overflow = {phases = D.phaseOverflow or 0, counters = D.counterOverflow or 0, gauges = D.gaugeOverflow or 0},
+        towing = traceSnapshot(),
         notes = D.notes,
     }
 end

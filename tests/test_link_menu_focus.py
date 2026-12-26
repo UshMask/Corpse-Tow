@@ -5,6 +5,35 @@ from test_link_multiplayer import Network
 
 
 class FocusedMenuTests(unittest.TestCase):
+    def test_optional_vehicle_picking_can_fall_back_without_polygon(self):
+        l=client();l.execute('''
+            Viewpoint={Mouse={worldX=function() return 1 end,worldY=function() return 2 end}}
+            local Menu=require('CVP_Menu')
+            car.getPoly=function() return {} end
+            Menu.vehicleScreenHit=function(v) return v==car end
+            assert(Menu.viewpointVehicle(player)==car)
+            car.getPoly=function() error('unavailable') end
+            Menu.vehicleScreenHit=function() error('adapter unloaded') end
+            assert(Menu.viewpointVehicle(player)==nil)
+        ''')
+
+    def test_joint_is_not_reported_as_a_free_end(self):
+        l=client();l.execute('''
+            link(C,A,rope);link(A,B,chain);menu(body)
+            choose('IGUI_CVP_DetachBodyMiddle');completeJob();carMenu()
+            local option=assert(menuBranch(context,getText('IGUI_CVP_Rewire')))
+            assert(option.notAvailable and option.toolTip.description==getText('IGUI_CVP_RewireJoint'))
+        ''')
+
+    def test_moving_vehicle_disables_tail_actions_before_pathfinding(self):
+        l=client();l.execute('''
+            link(C,A,rope);link(A,B,chain);speed=3;menu(body2)
+            local opt=assert(menuBranch(context,getText('IGUI_CVP_DetachBody')))
+            assert(opt.notAvailable and opt.toolTip.description==getText('IGUI_CVP_StopVehicle'))
+            carMenu()
+            assert(menuBranch(context,getText('IGUI_CVP_DismantleAll')).notAvailable)
+        ''')
+
     def test_end_body_menu_explains_free_end_without_returning_material(self):
         l=client();l.execute('''
             local id=link(C,A,rope);menu(body)

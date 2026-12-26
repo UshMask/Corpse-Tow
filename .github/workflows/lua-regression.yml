@@ -17,4 +17,4 @@ jobs:
       - name: Run deterministic Lua/Python regression set
         run: python -B tools/ci_tests.py
       # Native game/JVM validators need Project Zomboid and ZombieBuddy and are
-      # intentionally run by tools/Project.ps1 on a development/release machine.
+      # run separately with tools/build_compat.py --check-compat on a release machine.

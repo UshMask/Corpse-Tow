@@ -2,6 +2,13 @@
 
 English player-facing release history. Latest release first.
 
+## Corpse Tow 0.8.5 — unreleased
+
+- Keep vehicle picking available when optional Viewpoint methods fail. Explain why a line with an empty middle joint cannot be rewired.
+- Preview rope use and gear returns for supported actions. Show queue errors separately and warn about a moving tractor.
+- Recheck actions across save delays. A position save no longer commits the player to a pending item transfer.
+- Restore the ground-rope marker on confirmed rollback. Add optional towing diagnostics, disabled by default.
+
 ## Corpse Tow 0.8.4 — published 21 Dec 2026
 
 - Updated rope and body rendering for Project Zomboid 42.23.0, including optional Viewpoint support.

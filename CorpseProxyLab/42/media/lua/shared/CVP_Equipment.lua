@@ -135,7 +135,7 @@ local function prepare()
     runtime.data=data;runtime.shadow=shadow;runtime.container=container;runtime.items={};runtime.owners={};runtime.retry={};index(runtime,graphIndex)
     return runtime
 end
-local function write(r,data)
+local function write(r,data,positionsOnly)
     r.readIndex=nil
     local graphIndex
     if data.version==3 then
@@ -143,7 +143,7 @@ local function write(r,data)
         graphIndex=idx
     end
     local shadow,reason,idx=validateStore(data,graphIndex);if not shadow then return false,reason end
-    local ok,result=SaveJobs.call('write',data)
+    local ok,result=SaveJobs.call(positionsOnly and 'writePositions' or 'write',data)
     if not ok then return false,tostring(result) end
     -- Java exposure can return nil after logging an exception: only an explicit
     -- true confirms a durable write.
@@ -508,6 +508,9 @@ function E.release(key,destination,transfer,context)
             end
             if ack then
                 local restored,writeError=replace(r,key,copy(row))
+                if restored and context and context.shape and owned(item,r.container) then
+                    item:getModData().CVPGroundRope=oldShape
+                end
                 return false,not restored and writeError or moveError or problem
             end
             problem=ackError
@@ -765,7 +768,7 @@ function E.migrateLinks(entries)
     if not data then return false,why end
     return write(r,data)
 end
-function E.editLinks(graph,expectedRevision)
+function E.editLinks(graph,expectedRevision,positionsOnly)
     local r,err=prepare();if not r then return false,err end
     local old=r.data.graph or require('CVP_LinkGraph').empty()
     if old.revision~=expectedRevision or type(graph)~='table' or graph.revision~=expectedRevision+1 then return false,'stale graph' end
@@ -801,7 +804,7 @@ function E.editLinks(graph,expectedRevision)
         end
     end
     local data=copy(r.data);data.version=3;data.graph=copy(graph)
-    local saved,problem=write(r,data)
+    local saved,problem=write(r,data,positionsOnly)
     return saved,problem,saved and valid or nil
 end
 return E

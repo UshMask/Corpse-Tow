@@ -34,12 +34,15 @@ end
 function Service:flush()
     if not self.dirty then return true end
     local graph=G.copy(self.graph);graph.revision=self.persistedRevision+1
-    local ok,err=self.store.editLinks(graph,self.persistedRevision)
+    local ok,err=self.store.editLinks(graph,self.persistedRevision,true)
     if not ok then self.nextWrite=self.host.now()+5000;return false,err end
     -- A checkpoint changes no membership. Keep the live graph and simulation plans;
     -- the ledger owns its separate validated copy, installed only after durable write.
     self.graph.revision=graph.revision;self.persistedRevision=graph.revision;self.dirty=false
-    self.lastSave=self.host.now();self.nextWrite=0;return true
+    self.lastSave=self.host.now();self.nextWrite=0
+    local cancelled=require('CVP_SaveJobs').cancellation()
+    if cancelled then return false,cancelled end
+    return true
 end
 function Service:load()
     local graph,err=self:refresh();if not graph then return false,err end
@@ -67,7 +70,8 @@ function Service:joinable(actor,e)
                 if not require('CVP_Horse').stopped(self.host.horse(node)) then return 'IGUI_CVP_StopHorse' end
             elseif node and node.kind=='vehicle' then
                 local v=self.host.vehicle and self.host.vehicle({kind='vehicle',key=node.key})
-                if v and math.abs(v:getCurrentSpeedKmHour())>1 then return 'stop vehicle' end
+                if not v then return 'vehicle unavailable' end
+                if math.abs(v:getCurrentSpeedKmHour())>1 then return 'stop vehicle' end
             elseif node then for _,edge in ipairs(node.edges) do
                 local owner=self.graph.links[edge.id].owner
                 if not actor.allowOthers and owner~=actor.key and owner~='legacy:unowned' then return 'not owner' end
@@ -139,11 +143,23 @@ function Service:create(p,token,target)
     if not preview then return false,problem end
     if self.host.path then local why=self.host.path(a,b);if why then return false,why end end
     if self.host.ensure then for _,e in ipairs({a,b}) do local ok,why=self.host.ensure(e);if not ok then return false,why end end end
-    -- A native checkpoint may span frames. Revalidate both endpoints before consuming the item.
-    local currentA=self.host.resolve(prepared.reference,p);local currentB=self.host.resolve(target,p)
-    if not currentA or not currentB or G.distance(a,currentA)>.2 or G.distance(b,currentB)>.2
-        or not self:near(p,self.host.actor(p),currentB) then return false,'endpoint moved during save' end
     local saved,failure=self:flush();if not saved then return false,failure end
+    local function verifyCreate()
+        local current=self.host.actor(p)
+        if not usable(current) or current.key~=actor.key then return 'player disconnected' end
+        if not self.host.enabled() then return 'towing disabled' end
+        if item and self.host.item(p,prepared.gearID)~=item then return 'material unavailable' end
+        if prepared.equipment and not current.allowOthers and graph.links[prepared.reuse].owner~=current.key then return 'not owner' end
+        local first=self.host.resolve(prepared.reference,p)
+        local last=self.host.resolve(target,p)
+        if not first or not last or first.key~=a.key or last.key~=b.key
+            or G.distance(a,first)>.2 or G.distance(b,last)>.2 or not self:near(p,current,last) then
+            return 'endpoint moved during save'
+        end
+        return self:joinable(current,first) or self:joinable(current,last)
+    end
+    local reason=verifyCreate();if reason then return false,reason end
+    if item then require('CVP_SaveJobs').beforeIntent(verifyCreate) end
     batch.items[prepared.slot]=nil;batch.at=self.host.now()
     local remaining=false;for _ in pairs(batch.items) do remaining=true;break end
     if not remaining then self.pending[actor.key]=nil end
@@ -179,29 +195,19 @@ function Service:prepareBind(p,args)
         x=selected.x,y=selected.y,z=selected.z,at=self.host.now()}
     return token
 end
--- A tail action may only watch a stationary body while the hitch is moving.
--- Traverse both directions, including empty joints, stopping at the tractor.
 local function detachDenied(service,link)
-    local pending={link.a,link.b}
-    local seen={}
-    while #pending>0 do
-        local e=table.remove(pending)
-        if e.kind=='vehicle' then
-            local v=service.host.vehicle(e)
-            if not v then return 'vehicle unavailable' end
-            if math.abs(v:getCurrentSpeedKmHour())>1 then return 'stop vehicle' end
-        elseif e.kind=='body' or e.kind=='joint' then
-            local name=e.kind..':'..e.key
-            if not seen[name] then
-                seen[name]=true
-                for _,edge in ipairs(service.index.nodes[name].edges) do
-                    local other=service.index.nodes[edge.other]
-                    if other.kind=='vehicle' or other.kind=='body' or other.kind=='joint' then
-                        pending[#pending+1]=other
-                    end
-                end
-            end
+    local tow=G.tractorFor(service.graph,service.index,link)
+    if not tow then return end
+    if tow.kind=='horse' then
+        -- Preserve the existing recovery path for a missing or dead mount.
+        local horse=service.host.horse(tow)
+        if horse and not horse:isDead() and not require('CVP_Horse').stopped(horse) then
+            return 'IGUI_CVP_StopHorse'
         end
+    else
+        local v=service.host.vehicle(tow)
+        if not v then return 'vehicle unavailable' end
+        if math.abs(v:getCurrentSpeedKmHour())>1 then return 'stop vehicle' end
     end
 end
 function Service:command(p,args)
@@ -234,6 +240,22 @@ function Service:command(p,args)
     end
     if not endpointNear and not bindVisit then return false,'endpoint not reachable' end
     if args.op~='remove' then local ready,why=self.store.linkReady(link);if not ready then return false,why end end
+    -- The player identity checkpoint can also yield after flush. Check live
+    -- conditions just before the first durable intent, never during recovery.
+    local function verifyAction()
+        local current=self.host.actor(p)
+        if not usable(current) or current.key~=actor.key then return 'player disconnected' end
+        local row=self.graph.links[args.id]
+        if not row or row.revision~=args.revision then return 'stale connection' end
+        if not current.allowOthers and row.owner~=current.key and row.owner~='legacy:unowned' then return 'not owner' end
+        local point=self.host.actionSample(G.copy(row[side]))
+        if not point or not self:near(p,current,point) then return 'endpoint not reachable' end
+        if args.op=='extend' then
+            if not self.host.enabled() then return 'towing disabled' end
+            if self.host.item(p,args.gear)~=bindItem then return 'material unavailable' end
+        end
+        return detachDenied(self,row)
+    end
     local out,why
     if args.op=='extend' then
         if not self.host.enabled() then return false,'towing disabled' end
@@ -248,6 +270,9 @@ function Service:command(p,args)
         local preview,problem=G.extend(graph,args.id,args.revision,'preview-extension',actor.key,actor.allowOthers)
         if not preview then return false,problem end
         local saved,failure=self:flush();if not saved then return false,failure end
+        bindItem=item
+        local denied=verifyAction();if denied then return false,denied end
+        require('CVP_SaveJobs').beforeIntent(verifyAction)
         local key,err=self.store.hold(item,self.host.transfer,{extend={id=args.id,revision=args.revision,owner=actor.key,allowOthers=actor.allowOthers}})
         self.graph=nil;self.dirty=false;self:refresh()
         return key~=nil and err==nil,err
@@ -281,19 +306,35 @@ function Service:command(p,args)
             out,why=G.joinTail(graph,args.id,args.revision,side,target,'preview-tail',actor.key,actor.allowOthers,self.host.maxBodies(),savedEnd)
         end
         if out and self.host.path then local blocked=self.host.path(opposite,target);if blocked then return false,blocked end end
-        if out and item then
-            if self.host.ensure then local ok,problem=self.host.ensure(target);if not ok then return false,problem end end
-            local current=self.host.resolve(args.target,p)
+        if out and self.host.ensure then
+            local ok,problem=self.host.ensure(target);if not ok then return false,problem end
+        end
+        local function verifyBind()
+            local current=self.host.actor(p)
+            if not usable(current) or current.key~=actor.key then return 'player disconnected' end
+            if not self.host.enabled() then return 'towing disabled' end
+            if item and self.host.item(p,args.gear)~=item then return 'material unavailable' end
+            if not current.allowOthers and link.owner~=current.key and link.owner~='legacy:unowned' then return 'not owner' end
+            local dest=self.host.resolve(args.target,p)
             local source=self.host.actionSample(G.copy(link[other]))
-            if not current or not source or G.distance(current,target)>.2 or G.distance(source,opposite)>.2
-                or not self:near(p,self.host.actor(p),current) then return false,'endpoint moved during save' end
+            if not dest or not source or dest.key~=target.key or G.distance(dest,target)>.2
+                or G.distance(source,opposite)>.2 or not self:near(p,current,dest) then
+                return 'endpoint moved during save'
+            end
+            return self:joinable(current,dest) or self:joinable(current,link[other]) or detachDenied(self,link)
+        end
+        if out and item then
             local saved,failure=self:flush();if not saved then return false,failure end
+            local denied=verifyBind();if denied then return false,denied end
+            require('CVP_SaveJobs').beforeIntent(verifyBind)
             local key,err=self.store.hold(item,self.host.transfer,{tail={id=args.id,revision=args.revision,side=side,
                 target=target,opposite=savedEnd,owner=actor.key,allowOthers=actor.allowOthers,maxBodies=self.host.maxBodies()}})
             self.graph=nil;self.dirty=false;self:refresh()
             return key~=nil and not err,err
         end
-        if out and self.host.ensure then local ok,problem=self.host.ensure(target);if not ok then return false,problem end end
+        if out then
+            local denied=verifyBind();if denied then return false,denied end
+        end
     elseif args.op=='remove' then
         -- Validate the complete deletion rule (owner, held-by-another, revision)
         -- on a copy, then let the equipment ledger perform the only durable
@@ -303,8 +344,8 @@ function Service:command(p,args)
         out,why=G.remove(graph,args.id,args.revision,actor.key,actor.allowOthers)
         if not out then return false,why end
         local saved,failure=self:flush();if not saved then return false,failure end
-        -- flush can yield while another player starts driving.
-        local denied=detachDenied(self,link);if denied then return false,denied end
+        local denied=verifyAction();if denied then return false,denied end
+        require('CVP_SaveJobs').beforeIntent(verifyAction)
         local ok,problem=self.store.releaseLink(args.id,args.revision,self.host.inventory(p),self.host.transfer)
         self.graph=nil;self.dirty=false;self:refresh();return ok,problem
     else return false,'unknown command' end
@@ -344,6 +385,12 @@ function Service:visitRewire(p,token)
     for _,row in ipairs(pending.plan.rows) do if not self.store.linkReady(graph.links[row.id]) then return false,'material unavailable' end end
     if pending.step==#pending.plan.steps then
         local ok,why=self:flush();if not ok then return false,why end
+        local current=self.host.actor(p)
+        if not usable(current) or current.key~=actor.key then return false,'player disconnected' end
+        local reason=Rewire.validate(pending.plan,self.graph,self.index,self.host,current)
+        if reason then return false,reason end
+        local last=self.host.sample(pending.plan.steps[pending.step])
+        if not last or not self:near(p,current,last) then return false,'endpoint not reachable' end
         local out,problem=Rewire.apply(pending.plan,self.graph,self.host);if not out then return false,problem end
         if self.host.path then for _,row in ipairs(pending.plan.rows) do
             local link=out.links[row.id];local blocked=self.host.path(link.a,link.b)

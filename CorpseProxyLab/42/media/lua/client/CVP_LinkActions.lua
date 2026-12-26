@@ -398,6 +398,7 @@ function Actions:ropePreview(p,root,targets,separate,area,spares,index)
         cursor=host.sample(resume.source);count=resume.count
         remaining=G.capacity-index.spools[graph.links[resume.id].equipment].used
     end
+    local initial=spares
     local route={};local limit=World.maxChain();local reachable=ropePath(host,area)
     local function sample(e,starting) return nearbyRopePoint(host,e,area,starting) end
     while #pool>0 do
@@ -414,7 +415,7 @@ function Actions:ropePreview(p,root,targets,separate,area,spares,index)
             cursor,remaining,count=origin,nil,0
         else break end
     end
-    return route
+    return route,initial-spares
 end
 function Actions:ropeBatch(p,root,targets,after,separate,selectedId,area,total)
     local job=self:begin(p,total or #targets,'bodies',after)

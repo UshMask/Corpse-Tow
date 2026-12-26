@@ -16,6 +16,7 @@ local function collect(graph,index,host,vehicle)
         if link.returning then return nil,'equipment return pending' end
         -- A spare free end would occupy the second body attachment point after
         -- reordering. Leave it intact and require the player to remove it first.
+        if endB.kind=='joint' then return nil,'IGUI_CVP_RewireJoint' end
         if endB.kind~='body' then return nil,'IGUI_CVP_RewireFreeEnd' end
         local body=host.body(endB);local a,b=host.sample(link[edge.side]),host.sample(endB)
         if not body or not a or not b or body:isBeingGrappled() or World.foreignTowed(body) then return nil,'IGUI_CVP_RewireUnloaded' end
