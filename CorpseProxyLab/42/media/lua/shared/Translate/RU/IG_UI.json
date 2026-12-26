@@ -33,7 +33,7 @@
   "IGUI_CVP_LinkFullBody": "Оба крепления тела заняты.",
   "IGUI_CVP_LinkTooFar": "Не хватает длины.",
   "IGUI_CVP_LinkHandsOccupied": "Вы уже держите один конец.",
-  "IGUI_CVP_LinkHeldByOther": "Этот конец держит другой игрок.",
+  "IGUI_CVP_LinkHeldByOther": "Один из концов держит другой игрок.",
   "IGUI_CVP_LinkEndMarker": "Конец",
   "IGUI_CVP_LinkTake": "Взять конец",
   "IGUI_CVP_LinkDrop": "Положить конец",

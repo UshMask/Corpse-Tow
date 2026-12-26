@@ -33,7 +33,7 @@
   "IGUI_CVP_LinkFullBody": "Both attachment points are occupied.",
   "IGUI_CVP_LinkTooFar": "Not enough length.",
   "IGUI_CVP_LinkHandsOccupied": "You are already holding an end.",
-  "IGUI_CVP_LinkHeldByOther": "Another player is holding this end.",
+  "IGUI_CVP_LinkHeldByOther": "Another player is holding one of the ends.",
   "IGUI_CVP_LinkEndMarker": "End",
   "IGUI_CVP_LinkTake": "Pick up end",
   "IGUI_CVP_LinkDrop": "Put down end",

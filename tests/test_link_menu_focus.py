@@ -5,6 +5,47 @@ from test_link_multiplayer import Network
 
 
 class FocusedMenuTests(unittest.TestCase):
+    def test_ground_click_only_discovers_bodies_once(self):
+        l=client();l.execute('''
+            local bodies=CVPNetwork.bodies
+            local calls=0
+            CVPNetwork.bodies=function() calls=calls+1;return bodies() end
+            callbacks.OnFillWorldObjectContextMenu(0,context,{},false)
+            assert(calls==1 and not menuBranch(context,getText('IGUI_CVP_MoreActions')))
+        ''')
+
+    def test_missing_highlight_setting_defaults_to_enabled(self):
+        l=client();l.execute('''
+            PZAPI={ModOptions={getOptions=function() return {getOption=function() return nil end} end}}
+            local _,opt=require('CVP_Menu').sub(context,'body',body)
+            assert(opt.body==body)
+        ''')
+
+    def test_held_tail_blocks_gear_changes_but_allows_unhitching(self):
+        l=client();l.execute('''
+            SandboxVars.CorpseProxyLab.AllowDetachOthers=true
+            link(C,A,chain);local tail=link(A,B,rope)
+            edit(tail,'release','b')
+            local name=player.getUsername
+            player.getUsername=function() return 'other' end
+            edit(tail,'take','b')
+            player.getUsername=name
+            carMenu()
+            local more=assert(menuBranch(context,getText('IGUI_CVP_MoreActions'))).subMenu
+            local remove=assert(menuBranch(more,getText('IGUI_CVP_DismantleAll')))
+            assert(remove.notAvailable and remove.toolTip.description==getText('IGUI_CVP_LinkHeldByOther'))
+            assert(not menuBranch(context,getText('IGUI_CVP_DetachFromCar')).notAvailable)
+            menu(body)
+            local found=0
+            for _,opt in ipairs(options) do
+                if opt.label==getText('IGUI_CVP_LinkRemoveRope') or opt.label==getText('IGUI_CVP_LinkExtend') then
+                    assert(opt.notAvailable and opt.toolTip.description==getText('IGUI_CVP_LinkHeldByOther'))
+                    found=found+1
+                end
+            end
+            assert(found==2)
+        ''')
+
     def test_optional_vehicle_picking_can_fall_back_without_polygon(self):
         l=client();l.execute('''
             Viewpoint={Mouse={worldX=function() return 1 end,worldY=function() return 2 end}}
@@ -21,7 +62,8 @@ class FocusedMenuTests(unittest.TestCase):
         l=client();l.execute('''
             link(C,A,rope);link(A,B,chain);menu(body)
             choose('IGUI_CVP_DetachBodyMiddle');completeJob();carMenu()
-            local option=assert(menuBranch(context,getText('IGUI_CVP_Rewire')))
+            local more=assert(menuBranch(context,getText('IGUI_CVP_MoreActions'))).subMenu
+            local option=assert(menuBranch(more,getText('IGUI_CVP_Rewire')))
             assert(option.notAvailable and option.toolTip.description==getText('IGUI_CVP_RewireJoint'))
         ''')
 
@@ -31,7 +73,8 @@ class FocusedMenuTests(unittest.TestCase):
             local opt=assert(menuBranch(context,getText('IGUI_CVP_DetachBody')))
             assert(opt.notAvailable and opt.toolTip.description==getText('IGUI_CVP_StopVehicle'))
             carMenu()
-            assert(menuBranch(context,getText('IGUI_CVP_DismantleAll')).notAvailable)
+            local more=assert(menuBranch(context,getText('IGUI_CVP_MoreActions'))).subMenu
+            assert(menuBranch(more,getText('IGUI_CVP_DismantleAll')).notAvailable)
         ''')
 
     def test_end_body_menu_explains_free_end_without_returning_material(self):

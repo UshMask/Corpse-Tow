@@ -41,6 +41,31 @@ def scene(client=False):
 
 
 class LinkActionTests(unittest.TestCase):
+    def test_dismantle_rejects_stale_root_before_removing_valid_tail(self):
+        l=scene();l.execute('''
+            local root=link(C,A,rope);local tail=link(A,B,chain)
+            local queue={{id=tail,revision=S.graph.links[tail].revision,side='a'},
+                         {id=root,revision=S.graph.links[root].revision,side='a'}}
+            edit(root,'release','a')
+            local reason
+            local job=Actions:release(player,queue,function(ok,_,why) assert(not ok);reason=why end,true)
+            assert(job.finished and reason=='stale connection' and #requests==0)
+            assert(S.graph.links[tail] and chain:getContainer()~=storage)
+        ''')
+
+    def test_dismantle_joint_does_not_rewrite_the_selected_menu_entries(self):
+        l=scene();l.execute('''
+            local root=link(C,A,rope);local tail=link(A,B,chain)
+            edit(root,'release','b')
+            local before=S.graph.links[root].revision
+            local queue={{id=tail,revision=S.graph.links[tail].revision,side='b'},
+                         {id=root,revision=before,side='a'}}
+            local job=Actions:release(player,queue,nil,true)
+            assert(finishJob(job) and not S.graph.links[root] and not S.graph.links[tail])
+            assert(queue[2].revision==before and requests[2].args.revision==before+1)
+            assert(rope:getContainer()==storage and chain:getContainer()==storage)
+        ''')
+
     def test_settling_guard_uses_original_position_in_sp_and_mp(self):
         for mp in (False,True):
             l=scene(mp);l.execute("""

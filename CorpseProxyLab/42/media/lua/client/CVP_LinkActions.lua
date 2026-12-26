@@ -519,31 +519,58 @@ function Actions:rewire(p,root,after)
     end)
     return job
 end
+-- Capture a private queue before walking to the first section. A joint
+-- belongs to at most two rows. Removing the earlier row turns precisely
+-- that endpoint of the later one into a ground end (one revision).
+local function removalPlan(graph,ends,p)
+    local plan,joints={},{}
+    local actor=p:getUsername()
+    for i,entry in ipairs(ends) do
+        local row=graph.links[entry.id]
+        local why=G.gearDenied(row,entry.revision,actor,row and World.canDetach(p,row),true)
+        if why then return nil,why end
+        local step={id=row.id,revision=row.revision,side=entry.side,equipment=row.equipment}
+        for _,side in ipairs({'a','b'}) do
+            local e=row[side]
+            if e.kind=='joint' then
+                if joints[e.key] then
+                    step.revision=step.revision+1
+                    step.grounded=step.grounded or {}
+                    step.grounded[side]=true
+                else
+                    joints[e.key]=true
+                end
+            end
+        end
+        plan[i]=step
+    end
+    return plan
+end
+
 function Actions:release(p,ends,after,remove,kind)
-    local job=self:begin(p,#ends,kind or (remove and 'collect' or 'detach'),after);local i=0
+    local job=self:begin(p,#ends,kind or (remove and 'collect' or 'detach'),after)
+    local queue=ends
+    if remove then
+        local plan,why=removalPlan(self.api.graph(),ends,p)
+        if not plan then job:finish(false,nil,why);return job end
+        queue=plan
+    end
+    local i=0
     local function nextEnd()
-        i=i+1;local entry=ends[i]
+        i=i+1;local entry=queue[i]
         if not entry then job:finish(true);return end
         local row=self.api.graph().links[entry.id]
-        if not row or row.revision~=entry.revision then job:finish(false,nil,'IGUI_CVP_ConnectionChanged');return end
-        local normalized={}
-        if remove then
-            local index=G.index(self.api.graph())
-            for _,side in ipairs({'a','b'}) do local e=row[side]
-                if e.kind=='joint' then for _,edge in ipairs(index.byJoint[e.key] or {}) do
-                    if edge.id~=row.id then normalized[edge.id]=true end
-                end end
+        if not row or row.revision~=entry.revision or remove and row.equipment~=entry.equipment then
+            job:finish(false,nil,'IGUI_CVP_ConnectionChanged');return
+        end
+        if entry.grounded then
+            for side in pairs(entry.grounded) do
+                if row[side].kind~='ground' then job:finish(false,nil,'IGUI_CVP_ConnectionChanged');return end
             end
         end
         job.guard={};if not job:watch(row[entry.side]) then return end
         job:stage(row[entry.side],nil,true,function()
             job:request('command',{id=entry.id,revision=entry.revision,side=entry.side,op=remove and 'remove' or 'release'},function()
-                for n=i+1,#ends do local pending=ends[n]
-                    if normalized[pending.id] then
-                        local updated=self.api.graph().links[pending.id]
-                        if updated and updated.revision==pending.revision+1 then pending.revision=updated.revision end
-                    end
-                end
                 Feedback.progress(job.feedback,i);nextEnd()
             end)
         end)

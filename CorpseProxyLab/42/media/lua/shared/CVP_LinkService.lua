@@ -246,8 +246,8 @@ function Service:command(p,args)
         local current=self.host.actor(p)
         if not usable(current) or current.key~=actor.key then return 'player disconnected' end
         local row=self.graph.links[args.id]
-        if not row or row.revision~=args.revision then return 'stale connection' end
-        if not current.allowOthers and row.owner~=current.key and row.owner~='legacy:unowned' then return 'not owner' end
+        local why=G.gearDenied(row,args.revision,current.key,current.allowOthers,args.op=='remove')
+        if why then return why end
         local point=self.host.actionSample(G.copy(row[side]))
         if not point or not self:near(p,current,point) then return 'endpoint not reachable' end
         if args.op=='extend' then
@@ -336,13 +336,10 @@ function Service:command(p,args)
             local denied=verifyBind();if denied then return false,denied end
         end
     elseif args.op=='remove' then
-        -- Validate the complete deletion rule (owner, held-by-another, revision)
-        -- on a copy, then let the equipment ledger perform the only durable
-        -- deletion. E.releaseLink normalizes former through-joints in the same
-        -- write as the item return, so the graph and item accounting cannot
-        -- disagree after a crash or reload.
-        out,why=G.remove(graph,args.id,args.revision,actor.key,actor.allowOthers)
-        if not out then return false,why end
+        -- refresh() already validated the graph. The ledger performs the
+        -- only deletion and normalizes orphan joints with the gear return.
+        local blocked=G.gearDenied(link,args.revision,actor.key,actor.allowOthers,true)
+        if blocked then return false,blocked end
         local saved,failure=self:flush();if not saved then return false,failure end
         local denied=verifyAction();if denied then return false,denied end
         require('CVP_SaveJobs').beforeIntent(verifyAction)

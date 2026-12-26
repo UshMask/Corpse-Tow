@@ -16,6 +16,8 @@ MODULES = (
     'test_graph_deletion',
     'test_link_service',
     'test_link_menu_focus',
+    'test_link_actions',
+    'test_train_menu',
     'test_vehicle_load',
     'test_shared_rope',
     'test_equipment',

@@ -201,21 +201,35 @@ function G.create(graph,id,a,b,equipment,material,owner,limit,shared)
     end
     return accepted(out,id,limit or 32)
 end
-local function editable(graph,id,revision,actor,allowOthers,removing)
+local function editDenied(link,revision,actor,allowOthers,removing)
+    if not link or link.revision~=revision then return 'stale connection' end
+    if not key(actor) or not allowOthers and link.owner~=actor and link.owner~='legacy:unowned' then return 'not owner' end
+    if link.returning and not removing then return 'equipment return pending' end
+end
+-- Read-only preflight for an indexed graph. Changing the gear affects both
+-- ends even when the actor clicked only one. A pending return can be resumed.
+function G.gearDenied(link,revision,actor,allowOthers,removing)
+    local why=editDenied(link,revision,actor,allowOthers,removing)
+    if why then return why end
+    for _,side in ipairs(sides) do
+        local e=link[side]
+        if e.kind=='held' and e.holder~=actor then return 'held by another player' end
+    end
+end
+local function editable(graph,id,revision,actor,allowOthers)
     if not G.index(graph) then return nil,'invalid graph' end
     local link=graph.links[id]
-    if not link or link.revision~=revision then return nil,'stale connection' end
-    if not key(actor) or not allowOthers and link.owner~=actor and link.owner~='legacy:unowned' then return nil,'not owner' end
-    if link.returning and not removing then return nil,'equipment return pending' end
+    local why=editDenied(link,revision,actor,allowOthers,false)
+    if why then return nil,why end
     return link
 end
 function G.extend(graph,id,revision,equipment,actor,allowOthers)
-    local link,why=editable(graph,id,revision,actor,allowOthers);if not link then return nil,why end
+    if not G.index(graph) then return nil,'invalid graph' end
+    local link=graph.links[id]
+    local why=G.gearDenied(link,revision,actor,allowOthers,false)
+    if why then return nil,why end
     if link.allocation then return nil,'shared rope' end
     if link.material~='Base.Rope' or link.extension then return nil,'only one extra rope' end
-    for _,side in ipairs(sides) do
-        if link[side].kind=='held' and link[side].holder~=actor then return nil,'held by another player' end
-    end
     local out=copy(graph);local row=out.links[id]
     row.extension=equipment;row.length=row.length+G.capacity;row.revision=row.revision+1
     return accepted(out,id)
@@ -319,8 +333,9 @@ function G.joinTail(graph,id,revision,side,target,equipment,actor,allowOthers,li
     return G.create(out,'tail:'..equipment,joint,target,equipment,'Base.Rope',actor,limit,true)
 end
 function G.remove(graph,id,revision,actor,allowOthers)
-    local link,why=editable(graph,id,revision,actor,allowOthers,true);if not link then return nil,why end
-    for _,side in ipairs(sides) do if link[side].kind=='held' and link[side].holder~=actor then return nil,'held by another player' end end
+    if not G.index(graph) then return nil,'invalid graph' end
+    local why=G.gearDenied(graph.links[id],revision,actor,allowOthers,true)
+    if why then return nil,why end
     return G.edit(graph,function(out) out.links[id]=nil end)
 end
 -- After loading a world, old online/session claims are always ground ends.

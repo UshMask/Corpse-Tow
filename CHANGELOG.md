@@ -6,6 +6,7 @@ English player-facing release history. Latest release first.
 
 - Keep vehicle picking available when optional Viewpoint methods fail. Explain why a line with an empty middle joint cannot be rewired.
 - Preview rope use and gear returns for supported actions. Show queue errors separately and warn about a moving tractor.
+- Check the entire dismantling queue before removing the first section. If another player holds an end, you can still unhitch the vehicle without taking their gear.
 - Recheck actions across save delays. A position save no longer commits the player to a pending item transfer.
 - Restore the ground-rope marker on confirmed rollback. Add optional towing diagnostics, disabled by default.
 

@@ -33,7 +33,7 @@
   "IGUI_CVP_LinkFullBody": "Ambos puntos de anclaje están ocupados.",
   "IGUI_CVP_LinkTooFar": "No hay suficiente longitud.",
   "IGUI_CVP_LinkHandsOccupied": "Ya tienes un extremo en la mano.",
-  "IGUI_CVP_LinkHeldByOther": "Otro jugador tiene este extremo en la mano.",
+  "IGUI_CVP_LinkHeldByOther": "Otro jugador sujeta uno de los extremos.",
   "IGUI_CVP_LinkEndMarker": "Extremo",
   "IGUI_CVP_LinkTake": "Recoger extremo",
   "IGUI_CVP_LinkDrop": "Dejar extremo",

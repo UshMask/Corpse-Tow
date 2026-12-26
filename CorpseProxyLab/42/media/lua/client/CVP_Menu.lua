@@ -26,12 +26,16 @@ function M.material(p,strict,available)
     for _,t in ipairs(M.types) do if found[t] then return t,found end end
     return M.labels[preferred] and preferred or 'Base.Rope',found
 end
+local function highlightsEnabled()
+    local options=PZAPI and PZAPI.ModOptions and PZAPI.ModOptions:getOptions('CorpseProxyLab')
+    local setting=options and options:getOption('ShowHighlights')
+    return not setting or setting:getValue()
+end
 function M.sub(context,label,body)
     local opt=context:addOption(label,nil,nil)
     local sub=ISContextMenu:getNew(context)
     context:addSubMenu(opt,sub)
-    local options=PZAPI and PZAPI.ModOptions and PZAPI.ModOptions:getOptions('CorpseProxyLab')
-    if body and (not options or options:getOption('ShowHighlights'):getValue()) then ISWorldObjectContextMenu.initWorldItemHighlightOption(opt,body) end
+    if body and highlightsEnabled() then ISWorldObjectContextMenu.initWorldItemHighlightOption(opt,body) end
     return sub,opt
 end
 function M.lazySub(context,label,build)
@@ -66,9 +70,7 @@ function M.hint(option,text)
     tip.description=text;option.toolTip=tip
 end
 function M.highlight(option,bodies,vehicle,ordered,endpoints)
-    local options=PZAPI and PZAPI.ModOptions and PZAPI.ModOptions:getOptions('CorpseProxyLab')
-    local highlights=options and options:getOption('ShowHighlights')
-    if highlights and not highlights:getValue() then return end
+    if not highlightsEnabled() then return end
     local rows={}
     for _,body in ipairs(bodies) do
         local row={}

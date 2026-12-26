@@ -44,6 +44,10 @@ function Context:permission(link)
     return not World.canDetach(p,{owner=owner}) and 'IGUI_CVP_OtherOwner' or nil
 end
 
+function Context:gearReason(link)
+    return G.gearDenied(link,link.revision,self.owner,World.canDetach(self.p,link),true)
+end
+
 function Context:motionReason(link)
     local tow=G.tractorFor(self.graph,self.index,link)
     if not tow then return end
@@ -88,7 +92,8 @@ function Context:endMenu(parent,link,side,primary,choiceParent,choiceLabel,skipR
     local body=e.kind=='body' and api.host.body(e);local car=e.kind=='vehicle' and api.host.vehicle(e)
     local why=self:permission(link) or not sample and 'IGUI_CVP_Unavailable'
     if e.kind=='held' and e.holder~=owner then why='IGUI_CVP_LinkHeldByOther' end
-    local removalWhy=why or self:motionReason(link)
+    local releaseWhy=why or self:motionReason(link)
+    local removalWhy=releaseWhy or self:gearReason(link)
     local editWhy=why or link.returning and 'IGUI_CVP_LinkReturnPending'
     local function command(op) return function() actions:command(p,link.id,link.revision,side,op,nil,self.finish) end end
     local actionParent=choiceParent or parent;local selectedOption
@@ -99,7 +104,7 @@ function Context:endMenu(parent,link,side,primary,choiceParent,choiceLabel,skipR
         selectedOption=self:option(actionParent,choiceLabel or getText(link.material=='Base.Rope' and 'IGUI_CVP_DropHeldRope' or 'IGUI_CVP_DropHeldChain'),editWhy,command('drop'),nil,nil,sample and {sample},primary)
         Menu.hint(selectedOption,getText(link.material=='Base.Rope' and 'IGUI_CVP_HeldRopeHint' or 'IGUI_CVP_HeldChainHint'))
     elseif not skipRelease then
-        selectedOption=self:option(actionParent,choiceLabel or getText('IGUI_CVP_LinkRelease'),editWhy or removalWhy,command('release'),body and {body},car,sample and {sample},primary)
+        selectedOption=self:option(actionParent,choiceLabel or getText('IGUI_CVP_LinkRelease'),editWhy or releaseWhy,command('release'),body and {body},car,sample and {sample},primary)
         Menu.hint(selectedOption,getText('IGUI_CVP_ReleaseEndHint'))
     end
     local affected,points={},{linkId=link.id,bindingA=Presentation.bindingId(link,'a'),bindingB=Presentation.bindingId(link,'b')};local vehicle
@@ -130,7 +135,7 @@ function Context:endMenu(parent,link,side,primary,choiceParent,choiceLabel,skipR
         or link.returning and getText('IGUI_CVP_ResumeReturnHint')
         or link.extension and getText('IGUI_CVP_RemoveExtendedHint') or getText('IGUI_CVP_LinkRemoveHint'))
     if link.material=='Base.Rope' and not link.extension then
-        self:option(parent,getText('IGUI_CVP_LinkExtend'),editWhy or link.allocation and 'IGUI_CVP_SharedRopeExtend' or not World.towingEnabled() and 'IGUI_CVP_TowingDisabled'
+        self:option(parent,getText('IGUI_CVP_LinkExtend'),editWhy or removalWhy or link.allocation and 'IGUI_CVP_SharedRopeExtend' or not World.towingEnabled() and 'IGUI_CVP_TowingDisabled'
             or not extension and 'IGUI_CVP_NeedAnotherRope',function()
                 actions:command(p,link.id,link.revision,side,'extend',nil,self.finish,extension)
             end,affected,vehicle,points)
@@ -246,15 +251,51 @@ function Context:continueBody(parent,ref,body,primary)
     return true
 end
 
+-- These lists live only for this menu opening. Ground ends need neither
+-- list. A held end or a full body branch needs no vehicle suggestions.
+function Context:nearbyBodies()
+    if self.bodies then return self.bodies end
+    local p=self.p
+    local x,y,floor=p:getX(),p:getY(),math.floor(p:getZ())
+    local bodies={};local all=CVPNetwork.bodies()
+    for i=0,all:size()-1 do local b=all:get(i)
+        if World.towable(b) and b:getSquare() and b:getStaticMovingObjectIndex()>=0
+            and math.floor(b:getZ())==floor and (b:getX()-x)^2+(b:getY()-y)^2<=144 then bodies[#bodies+1]=b end
+    end
+    table.sort(bodies,function(a,b)
+        local da=(a:getX()-x)^2+(a:getY()-y)^2;local db=(b:getX()-x)^2+(b:getY()-y)^2
+        return da<db or da==db and CVPNetwork.id(a)<CVPNetwork.id(b)
+    end)
+    self.bodies=bodies
+    return bodies
+end
+
+function Context:nearbyCars()
+    if self.cars then return self.cars end
+    local p,scope=self.p,self.scope
+    local x,y,floor=p:getX(),p:getY(),math.floor(p:getZ())
+    local cars={};local iterator=getCell():getVehicles():iterator()
+    while iterator:hasNext() do local v=iterator:next()
+        if (not scope.vehicle or v==scope.vehicle) and v:getSquare() and math.floor(v:getZ())==floor
+            and (v:getX()-x)^2+(v:getY()-y)^2<=144 then
+            cars[#cars+1]=v
+            if scope.vehicle then break end
+        end
+    end
+    -- bodyChoices orders the filtered candidates by stop state, anchor
+    -- distance and car ID. A vehicle click can only select one car.
+    self.cars=cars
+    return cars
+end
+
 function Context:bodyChoices(b)
     local p,index,point,held,gear=self.p,self.index,self.point,self.held,self.gear
-    local cars=self.cars
     local ref=reference(b);local edges={}
     for i,edge in ipairs(index.byBody[ref.key] or {}) do edges[i]=edge end
     ref.point=point or ref.point
     table.sort(edges,function(a,b) return a.id<b.id end)
     local _,hasCar=self:component(ref);local vehicleChoices={}
-    if not held and #edges<2 and not hasCar then for _,car in ipairs(cars) do
+    if not held and #edges<2 and not hasCar then for _,car in ipairs(self:nearbyCars()) do
         local anchor=Menu.vehiclePoint(p,car,b,false)
         local x,y,z=Geometry.anchor(car,anchor);local d=(x-b:getX())^2+(y-b:getY())^2
         if math.floor(z)==math.floor(b:getZ()) and d<=G.capacity^2 then
@@ -282,7 +323,7 @@ end
 function Context:bodyMenu(b,n)
     local api,actions,p,context,graph=self.api,self.actions,self.p,self.context,self.graph
     local index,scope,point,held,gear=self.index,self.scope,self.point,self.held,self.gear
-    local bodies=self.bodies
+    local bodies=self:nearbyBodies()
     local parent=scope:bodyMenu(b,n);local choice=self:bodyChoices(b)
     local ref,edges,vehicleChoices,nearestHorse=choice.ref,choice.edges,choice.vehicles,choice.horse
     local single=scope.bodyCount==1
@@ -438,7 +479,7 @@ end
 
 function Context:tractorChoices(car,isHorse,ref,tractorPoint,tractorWhy)
     local actions,p,index,scope,point=self.actions,self.p,self.index,self.scope,self.point
-    local bodies=self.bodies
+    local bodies=self:nearbyBodies()
     local targets,selected,ropeTargets={},{},{};local ax,ay=tractorPoint.x,tractorPoint.y
     -- Keep the click's search area fixed. A tail can reach beyond the original
     -- 8-cell starting radius, but cannot pull the search along with the player.
@@ -586,7 +627,7 @@ function Context:tractorMenu(car,isHorse)
             releaseWhy=releaseWhy or reason
             local train={reason=reason,root={id=root.id,revision=graph.links[root.id].revision,side=root.side},bodies={},count=0}
             local branch=G.branch(graph,index,root.id,root.side)
-            for _,id in ipairs(branch.ids) do allWhy=allWhy or self:permission(graph.links[id]) end
+            for _,id in ipairs(branch.ids) do allWhy=allWhy or self:gearReason(graph.links[id]) end
             train.count=#branch.bodies
             for _,ref in ipairs(branch.bodies) do
                 local body=api.host.body(ref)
@@ -633,9 +674,10 @@ end
 
 function Context:fill()
     local objects=self.objects
-    local p,context,graph,scope,point=self.p,self.context,self.graph,self.scope,self.point
-    local held,heldLink,bodies,cars=self.held,self.heldLink,self.bodies,self.cars
-    local picked=Menu.groundSquare(p,context)
+    local p,context,graph,scope=self.p,self.context,self.graph,self.scope
+    local held,heldLink=self.held,self.heldLink
+    local picked
+    if not scope.bodyClick and not scope.vehicle then picked=Menu.groundSquare(p,context) end
     -- Native animal picking includes the model above its ground square.
     local fetch=ISWorldObjectContextMenu and ISWorldObjectContextMenu.fetchVars
     local animals=fetch and fetch.clickedAnimals or {}
@@ -647,26 +689,28 @@ function Context:fill()
             self.horseClicked=true;self:tractorMenu(horse,true)
         end
     end
-    for n,b in ipairs(bodies) do
-        if not self.horseClicked and scope:allows(b) and (scope.bodyClick or not scope.vehicle) then self:bodyMenu(b,n) end
-    end
-    if not scope.bodyClick and not self.horseClicked then
-        for _,car in ipairs(cars) do if car==scope.vehicle then self:tractorMenu(car,false) end end
-        local ends={}
-        local squares={}
-        if not scope.vehicle then
-            local picked=Menu.groundSquare(p,context)
-            if picked then squares[picked]=true
-            else for _,o in ipairs(objects) do
+    if not self.horseClicked and scope.bodyClick then
+        for n,b in ipairs(self:nearbyBodies()) do
+            if scope:allows(b) then self:bodyMenu(b,n) end
+        end
+    elseif not self.horseClicked and scope.vehicle then
+        for _,car in ipairs(self:nearbyCars()) do
+            if car==scope.vehicle then self:tractorMenu(car,false);break end
+        end
+    elseif not self.horseClicked then
+        local ends,squares={},{}
+        if picked then squares[picked]=true
+        else
+            for _,o in ipairs(objects) do
                 if o.getSquare then local sq=o:getSquare();if sq then squares[sq]=true end end
-            end end
+            end
         end
         for _,link in pairs(graph.links) do for _,side in ipairs({'a','b'}) do local e=link[side]
             if e.kind=='ground' and math.floor(e.z)==math.floor(p:getZ()) and distance(p,e)<=144
                 and squares[getCell():getGridSquare(math.floor(e.x),math.floor(e.y),math.floor(e.z))] then ends[#ends+1]={link=link,side=side,e=e} end
         end end
         table.sort(ends,function(a,b) return a.link.id<b.link.id or a.link.id==b.link.id and a.side<b.side end)
-        if #ends==0 and not held and not scope.vehicle and not scope.active and not self.horseClicked then
+        if #ends==0 and not held and not scope.active then
             context:removeOptionByName(getText('IGUI_CVP_MoreActions'));return
         end
         local choicesMenu
@@ -702,26 +746,11 @@ function M:fill(p,context,objects)
     local gear=equipment(scope.material)[1]
     local extension=equipment('Base.Rope')[1]
     local common=api.ready() or (p:getVehicle() or Horse.mounted(p)) and 'IGUI_CVP_LeaveVehicle' or nil
-    local bodies={};local all=CVPNetwork.bodies()
-    for i=0,all:size()-1 do local b=all:get(i)
-        if World.towable(b) and b:getSquare() and b:getStaticMovingObjectIndex()>=0
-            and math.floor(b:getZ())==math.floor(p:getZ()) and (b:getX()-p:getX())^2+(b:getY()-p:getY())^2<=144 then bodies[#bodies+1]=b end
-    end
-    table.sort(bodies,function(a,b)
-        local da=(a:getX()-p:getX())^2+(a:getY()-p:getY())^2;local db=(b:getX()-p:getX())^2+(b:getY()-p:getY())^2
-        return da<db or da==db and CVPNetwork.id(a)<CVPNetwork.id(b)
-    end)
-    local cars={};local iterator=getCell():getVehicles():iterator()
-    while iterator:hasNext() do local v=iterator:next()
-        if v:getSquare() and (not scope.vehicle or v==scope.vehicle) and math.floor(v:getZ())==math.floor(p:getZ())
-            and (v:getX()-p:getX())^2+(v:getY()-p:getY())^2<=144 then cars[#cars+1]=v end
-    end
-    table.sort(cars,function(a,b) return (a:getX()-p:getX())^2+(a:getY()-p:getY())^2<(b:getX()-p:getX())^2+(b:getY()-p:getY())^2 end)
     local view=setmetatable({
         api=api,actions=actions,p=p,context=context,graph=graph,
         index=index,scope=scope,owner=owner,point=point,held=held,
-        heldLink=heldLink,gear=gear,extension=extension,common=common,bodies=bodies,
-        cars=cars,components={},objects=objects,
+        heldLink=heldLink,gear=gear,extension=extension,common=common,
+        components={},objects=objects,
         equipment=equipment,
         finish=function(ok,result,why)
             if not ok then print('[CVP action] '..tostring(why));p:Say(getText(message(why))) end

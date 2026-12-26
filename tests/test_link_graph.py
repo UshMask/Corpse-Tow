@@ -31,6 +31,26 @@ def environment(saved=None, storage=False):
 
 
 class LinkGraphTests(unittest.TestCase):
+    def test_gear_preflight_matches_remove_for_both_ends_and_pending_returns(self):
+        l=environment();l.execute('''
+            add('x',ground(),bodyEnd('a',1));take('x','a','bob',true)
+            local row=graph.links.x
+            local function denied(actor,others)
+                local reason=G.gearDenied(row,row.revision,actor,others,true)
+                local removed,why=G.remove(graph,'x',row.revision,actor,others)
+                if reason then assert(not removed and why==reason) else assert(removed) end
+                return reason
+            end
+            assert(denied('alice',true)=='held by another player')
+            assert(denied('bob',false)=='not owner')
+            assert(not denied('bob',true))
+            graph=assert(G.releaseEnd(graph,'x',row.revision,'a',ground(),'bob',true))
+            graph=assert(G.extend(graph,'x',graph.links.x.revision,'extra','alice'))
+            row=graph.links.x;row.returning=true
+            assert(not denied('alice',false))
+            assert(G.gearDenied(row,row.revision,'alice',false,false)=='equipment return pending')
+        ''')
+
     def test_return_preview_counts_whole_spools_and_pending_pairs(self):
         l=environment();l.execute('''
             graph=assert(G.create(graph,'a',carEnd('v'),bodyEnd('a',1),'spool','Base.Rope','alice',32,true))
