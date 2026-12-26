@@ -64,6 +64,105 @@ def link_visible(n):
 
 
 class MPRequestBudgetTests(unittest.TestCase):
+    def test_cancel_before_command_survives_lost_reply_and_reordered_retry(self):
+        n = Network()
+        instrument(n)
+        count_operations(n)
+        c = n.clients['owner']
+        c.execute('''
+            replies=0
+            local cancel=CVPMPClient.api.request(player,'prepare',{target=A,gear=rope.id},
+                function(ok,result,why) replies=replies+1;reason=why end)
+            cancel();cancel()
+        ''')
+        command, cancel = take(c, 'clientPackets')
+        self.assertEqual(cancel['name'], 'cancelRequest')
+        n.send(cancel)
+        first = take(n.server, 'packets')
+        self.assertEqual(first[0]['args']['reason'], 'IGUI_CVP_CancelledQueue')
+        n.send(command)
+        n.send(cancel)
+        repeated = take(n.server, 'packets')
+        self.assertEqual(len(repeated), 2)
+        for row in repeated:
+            self.assertEqual(row, first[0])
+            n.receive(row)
+        c.execute("assert(replies==1 and reason=='IGUI_CVP_CancelledQueue')")
+        self.assertEqual(operations(n), 0)
+        self.assertEqual(counters(n)['captures'], 0)
+        n.server.execute('assert(not next(S.graph.links) and rope:getContainer()==storage)')
+
+    def test_cancel_after_success_replays_success_without_new_operation(self):
+        n = Network()
+        instrument(n)
+        link_visible(n)
+        n.server.execute('beside(S.graph.links[root].a)')
+        count_operations(n)
+        n.send(packet(n, 1, {'id': n.server.eval('root'), 'side': 'a', 'op': 'release',
+                             'revision': n.server.eval('S.graph.links[root].revision')}))
+        first = next(p for p in take(n.server, 'packets') if p['name']=='result')
+        self.assertTrue(first['args']['ok'])
+        reset_counters(n)
+        n.send(packet(n, 1, {}, name='cancelRequest'))
+        self.assertEqual(take(n.server, 'packets'), [first])
+        self.assertEqual(operations(n), 1)
+        self.assertEqual(counters(n)['captures'], 0)
+
+    def test_session_change_during_save_retires_old_job_before_next_sync(self):
+        for committed in (False, True):
+            n = Network()
+            s = n.server
+            s.globals().committed = committed
+            s.execute('''
+                R.submit=function(self,p,name,args,callback)
+                    savedReply=callback
+                    oldJob={committed=committed,player=p}
+                    self.saveJob=oldJob
+                    return oldJob
+                end
+            ''')
+            request = packet(n, 1, {'target': {'kind':'ground'}, 'gear':1}, name='prepare')
+            n.send(request)
+            s.execute('assert(R.saveJob and oldJob);now=now+1200')
+            sync = packet(n, 1, {}, name='sync')
+            sync['args']['session']='new-while-saving'
+            n.send(sync)
+            s.execute('''
+                assert(not CVPMPServer.peers[player].session)
+                assert((oldJob.cancelReason~=nil)==(not committed))
+                R.saveJob=nil;savedReply(true,{id='retired'})
+            ''')
+            n.send(request)
+            self.assertFalse(take(s,'packets'))
+            s.execute('now=now+2000')
+            n.send(sync)
+            states = [p for p in take(s,'packets') if p['name']=='state']
+            self.assertTrue(states)
+            self.assertTrue(all(p['args']['session']=='new-while-saving' for p in states))
+
+    def test_replay_window_and_old_callback_do_not_overwrite_new_submission(self):
+        n = Network()
+        n.server.execute('''
+            local D=require 'CVP_MPRequests'
+            local peer={}
+            D.reset(peer,'one',R)
+            assert(D.advance(peer,1))
+            local late=D.begin(peer,1)
+            for i=2,65 do assert(D.cancelEarly(peer,i)) end
+            assert(D.complete(peer,late,{ok=true}))
+            assert(not D.lookup(peer,1) and not D.advance(peer,1))
+            assert(D.lookup(peer,65).reason=='IGUI_CVP_CancelledQueue')
+            local count=0;for _ in pairs(peer.results) do count=count+1 end;assert(count==64)
+            assert(D.advance(peer,66))
+            local old=D.begin(peer,66)
+            D.reset(peer,'two',R)
+            assert(D.advance(peer,66))
+            local current=D.begin(peer,66)
+            assert(not D.complete(peer,old,{ok=true}))
+            assert(D.complete(peer,current,{ok=false}))
+            assert(not D.complete(peer,current,{ok=true}) and D.lookup(peer,66).ok==false)
+        ''')
+
     def test_duplicate_completed_request_replays_result_without_capture(self):
         n = Network()
         instrument(n)

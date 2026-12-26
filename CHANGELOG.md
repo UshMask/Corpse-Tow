@@ -4,6 +4,7 @@ English player-facing release history. Latest release first.
 
 ## Corpse Tow 0.8.5 — unreleased
 
+- In multiplayer, remember cancellations that arrive before the action. Stop old actions on reconnect and allow a newer complete update to replace a snapshot with missing pages.
 - Check both rope IDs before dismantling an extended rope. If the return stops halfway, show whether the second rope is still attached or awaiting an inventory check.
 - Recheck the receiving inventory after a save delay. A conflicting item no longer blocks recovery of unrelated gear for the same player.
 - Keep vehicle picking available when optional Viewpoint methods fail. Explain why a line with an empty middle joint cannot be rewired.

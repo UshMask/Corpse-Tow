@@ -261,7 +261,7 @@ def create_current_fixture():
     from pathlib import Path
     lua=create_world()
     root=Path('CorpseProxyLab/42/media/lua')
-    for directory in ('shared','client'):
+    for directory in ('shared','client','server'):
         for path in sorted((root/directory).glob('CVP_*.lua')):
             if path.stem=='CVP_Overlay':
                 continue  # Engine UI is modeled above, not started by unit tests.

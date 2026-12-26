@@ -3,6 +3,7 @@ if not isServer() then return end
 local W=require 'CVP_LinkWire'
 local G=require 'CVP_LinkGraph'
 local Runtime=require 'CVP_LinkRuntime'
+local Requests=require 'CVP_MPRequests'
 local Appearance=require 'CVP_Appearance'
 local LoadWindow=require 'CVP_LoadWindow'
 local publicReason=require 'CVP_LinkMessages'
@@ -357,12 +358,10 @@ local function reject(p,peer,request,reason)
         sendResult(p,peer,request,{ok=false,reason=reason,sequence=peer.publishedSequence or -1})
     end
 end
--- Results are kept only for the recent request window (64 entries) so a lost reply
--- can be replayed without re-running the operation or growing a table forever.
-local function remember(peer,request,answer)
-    peer.results[request]=G.copy(answer)
-    local floor=peer.lastRequest-63
-    for id in pairs(peer.results) do if id<floor then peer.results[id]=nil end end
+local function replay(p,peer,id,stored,now)
+    S.stats.duplicates=S.stats.duplicates+1
+    if peer.stats then peer.stats.duplicates=peer.stats.duplicates+1 end
+    if chargeReply(peer,now) then sendResult(p,peer,id,G.copy(stored)) end
 end
 function S.command(module,name,p,args)
     if module~=W.module or not p or type(args)~='table' then return end
@@ -372,12 +371,13 @@ function S.command(module,name,p,args)
     end
     if not W.session(args.session) then return end
     local now=getTimestampMs();local peer=S.peers[p]
-    if not peer then peer={retired={},tokens=8,time=now,results={},lastRequest=0,publishedSequence=-1,
+    if not peer then peer={retired={},tokens=8,time=now,
         replyTokens=REPLY_MAX,replyTime=now,
         stats={publishes=0,results=0,rejected=0,rateLimited=0,duplicates=0,repliesDropped=0}};S.peers[p]=peer end
     if name=='sync' then
-        if S.authority.saveJob then return end
         if peer.retired[args.session] then return end
+        local busy=S.authority.saveJob~=nil
+        if busy and (not peer.session or peer.session==args.session) then return end
         if peer.session~=args.session then
             if now<(peer.nextSession or 0) then return end
             peer.nextSession=now+1000
@@ -385,9 +385,13 @@ function S.command(module,name,p,args)
                 peer.retired[peer.session]=true;peer.history=peer.history or {};peer.history[#peer.history+1]=peer.session
                 if #peer.history>64 then peer.retired[table.remove(peer.history,1)]=nil end
             end
-            for _,job in pairs(peer.requestJobs or {}) do S.authority:cancel(job) end
-            peer.pendingRequests={};peer.requestJobs={}
-            peer.session=args.session;peer.results={};peer.lastRequest=0;peer.nextSync=0
+            -- Retire the old session even during a save. Only uncommitted
+            -- jobs can be cancelled. The new client retries sync after the
+            -- writer is free, before it can see or change the graph.
+            if busy then Requests.reset(peer,nil,S.authority);return end
+            Requests.reset(peer,args.session,S.authority)
+            peer.nextSync=0;peer.heartbeat=nil;peer.snapshotVersion=nil;peer.sentSession=nil
+            peer.fullRevision=nil;peer.sentLoads=nil
             peer.appearanceAck={};peer.appearanceOffered={}
             peer.bodyOffers={}
             peer.visiblePages=nil;peer.visibleReady=nil
@@ -400,7 +404,15 @@ function S.command(module,name,p,args)
     end
     if peer.session~=args.session or args.epoch~=S.epoch then return end
     if name=='cancelRequest' then
-        if W.integer(args.request) and peer.requestJobs then S.authority:cancel(peer.requestJobs[args.request]) end
+        local id=args.request
+        if not W.integer(id) or id<1 then return end
+        local stored,ticket=Requests.lookup(peer,id)
+        if stored then replay(p,peer,id,stored,now)
+        elseif ticket then S.authority:cancel(ticket.job)
+        else
+            local answer=Requests.cancelEarly(peer,id)
+            if answer and chargeReply(peer,now) then sendResult(p,peer,id,answer) end
+        end
         return
     end
     if name=='appearanceMissing' then
@@ -485,55 +497,37 @@ function S.command(module,name,p,args)
     -- never executes, captures or publishes. The client's bounded sync recovery
     -- (armed only when its pending result has sequence > C.sequence) requests a
     -- state, so a replay cannot force a full publication on every retry.
-    local stored=peer.results[args.request]
-    if stored then
-        S.stats.duplicates=S.stats.duplicates+1
-        if peer.stats then peer.stats.duplicates=peer.stats.duplicates+1 end
-        if chargeReply(peer,now) then
-            sendResult(p,peer,args.request,G.copy(stored))
-        end
-        return
-    end
-    if peer.pendingRequests and peer.pendingRequests[args.request] then return end
+    local stored,ticket=Requests.lookup(peer,args.request)
+    if stored then replay(p,peer,args.request,stored,now);return end
+    if ticket then return end
     -- One token budget gates everything below that can touch the graph, jobs or a
     -- snapshot. Duplicate replies above stay cheap; floods fall out here.
     peer.tokens=math.min(8,peer.tokens+math.max(0,now-peer.time)*.02);peer.time=now
-    if args.request<=peer.lastRequest then reject(p,peer,args.request,'stale request');return end
-    peer.lastRequest=args.request
+    if not Requests.advance(peer,args.request) then reject(p,peer,args.request,'stale request');return end
     if peer.tokens<1 then reject(p,peer,args.request,'request rate exceeded');return end
     if not W.request(name,args.args) then reject(p,peer,args.request,'invalid command');return end
     if S.error then reject(p,peer,args.request,'authority unavailable');return end
     peer.tokens=peer.tokens-1
-    peer.pendingRequests=peer.pendingRequests or {};peer.pendingRequests[args.request]=true
-    local session=peer.session
+    ticket=Requests.begin(peer,args.request)
     local function reply(ok,result,reason)
-        if peer.session~=session then return end
-        if peer.pendingRequests then peer.pendingRequests[args.request]=nil end
-        if peer.requestJobs then peer.requestJobs[args.request]=nil end
-        local answer={ok=ok==true,result=result,reason=reason}
-        if answer.ok then
-            -- Exactly one publication per successful graph change, at the sequence
-            -- the result promises; the client stores that state and can drain.
-            S.sequence=S.sequence+1
-            answer.sequence=S.sequence
-            remember(peer,args.request,answer)
+        -- Only this exact submission may publish, even if a new session
+        -- has already reused the numeric request ID.
+        local success=ok==true
+        local answer={ok=success,result=result,reason=reason,
+            sequence=success and S.sequence+1 or peer.publishedSequence}
+        if not Requests.complete(peer,ticket,answer) then return end
+        if success then
+            S.sequence=answer.sequence
             S.publish(p)
         else
-            -- A rejected authority operation publishes no new state. The last
-            -- published sequence satisfies the client, and the tick carries any
-            -- durable change the failed attempt may have made.
-            answer.sequence=peer.publishedSequence or -1
-            remember(peer,args.request,answer)
             S.stats.rejected=S.stats.rejected+1
             if peer.stats then peer.stats.rejected=peer.stats.rejected+1 end
             if not chargeReply(peer,getTimestampMs()) then return end
         end
-        sendResult(p,peer,args.request,answer)
+        sendResult(p,peer,ticket.id,answer)
     end
     local job=S.authority:submit(p,name,args.args,reply)
-    if job and not job.done then
-        peer.requestJobs=peer.requestJobs or {};peer.requestJobs[args.request]=job
-    end
+    if job and not job.done then ticket.job=job end
 end
 local lastTick,nextSend=getTimestampMs(),0
 local previousSnapshot,previousReady,snapshotVersion=nil,nil,0
@@ -563,7 +557,7 @@ function S.tick()
             or not same(snapshot.obstacles,previousSnapshot.obstacles) then snapshotVersion=snapshotVersion+1 end
         previousSnapshot=snapshot;previousReady=ready
         for _,p in ipairs(players) do local peer=S.peers[p]
-            if peer and (peer.snapshotVersion~=snapshotVersion or peer.sentSession~=peer.session
+            if peer and peer.session and (peer.snapshotVersion~=snapshotVersion or peer.sentSession~=peer.session
                 or peer.x~=p:getX() or peer.y~=p:getY() or peer.z~=p:getZ() or now>=(peer.heartbeat or 0)) then
                 S.publish(p,snapshot,true)
                 peer.snapshotVersion=snapshotVersion;peer.sentSession=peer.session

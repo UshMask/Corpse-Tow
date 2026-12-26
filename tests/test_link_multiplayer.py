@@ -637,6 +637,89 @@ class LinkMultiplayerTests(unittest.TestCase):
         page['args']['count']=1;page['args']['links'][1]['length']=-1
         n.receive(page);self.assertEqual(before,copy_packet(c.globals().CVPMPClient.graph))
 
+    def test_same_vm_reconnect_retires_queue_and_old_cancel_handle(self):
+        n=Network();s=n.server;c=n.clients['owner']
+        s.execute('root=link(C,A,rope)');n.publish()
+        c.execute('''
+            local net=CVPMPClient
+            oldSession=net.session;stops=0
+            oldCancel=net.api.request(player,'prepare',{target=A,gear=rope.id},
+                function(ok,result,why) assert(not ok and why=='IGUI_CVP_QueueStopped');stops=stops+1 end)
+            walking=net.actions:begin(player,1,'attach')
+        ''')
+        old=take(c,'clientPackets')[0]
+        s.execute('now=now+1200;publish()');stale=take(s,'packets')
+        c.execute('''
+            now=now+1200;callbacks.OnGameStart()
+            local net=CVPMPClient
+            assert(stops==1 and walking.finished and oldSession~=net.session)
+            assert(not net.epoch and not next(net.pending) and not next(net.graph.links))
+            assert(not next(net.loads) and not next(net.rows) and net.sequence==-1)
+        ''')
+        for row in stale:
+            if row['who']=='owner':n.receive(row)
+        self.assertIsNone(c.globals().CVPMPClient.epoch)
+        n.pump()
+        n.send(old)
+        self.assertFalse(take(s,'packets'))
+        c.execute('''
+            local net=CVPMPClient
+            assert(net.epoch and next(net.graph.links))
+            net.api.request(player,'prepare',{target=A,gear=rope.id},function() end)
+            oldCancel()
+            assert(net.pending[1] and not net.pending[1].cancelled and stops==1)
+        ''')
+        self.assertEqual([p['name'] for p in take(c,'clientPackets')], ['prepare'])
+
+    def test_new_full_snapshot_repairs_missing_page_for_one_observer(self):
+        n=Network();s=n.server;c=n.clients['owner'];friend=n.clients['friend']
+        s.execute('root=link(C,A,rope);publish()')
+        batch=take(s,'packets')
+        first=next(p for p in batch if p['who']=='owner' and p['name']=='state')
+        first['args']['count']=2
+        n.receive(first)
+        for row in batch:
+            if row['who']=='friend':n.receive(row)
+        c.execute('assert(CVPMPClient.assembly and not next(CVPMPClient.graph.links))')
+        friend.execute('assert(next(CVPMPClient.graph.links))')
+        s.execute('publish()')
+        for row in take(s,'packets'):n.receive(row)
+        n.receive(first)
+        c.execute('assert(not CVPMPClient.assembly and not CVPMPClient.replacement)')
+        self.assertEqual(copy_packet(c.globals().CVPMPClient.graph),copy_packet(friend.globals().CVPMPClient.graph))
+
+    def test_interleaved_full_frames_keep_old_progress_and_never_mix_pages(self):
+        n=Network();c=n.clients['owner']
+        c.execute('''
+            local net=CVPMPClient
+            local base=net.sequence
+            local function page(offset,number)
+                net.receive('state',{protocol=require('CVP_LinkWire').version,session=net.session,epoch=net.epoch,
+                    sequence=base+offset,revision=net.graph.revision,ready=true,page=number,count=2,
+                    frameSchema=1,intervalSeconds=0,sampledAt=now,links={},bodies={},loads={}})
+            end
+            page(1,1);page(2,2);page(2,2)
+            assert(net.sequence==base)
+            page(1,2);assert(net.sequence==base+1)
+            page(2,1);assert(net.sequence==base+2 and not net.assembly and not net.replacement)
+        ''')
+
+    def test_newer_load_revision_allows_normal_state_before_requesting_sync(self):
+        for lost in (False,True):
+            n=Network();c=n.clients['owner'];s=n.server
+            s.execute('root=link(C,A,rope);publish()')
+            state=next(p for p in take(s,'packets') if p['who']=='owner' and p['name']=='state')
+            c.execute('now=now+2100')
+            args=state['args']
+            load={k:args[k] for k in ('protocol','epoch','session','revision','sequence','sampledAt','page','count','loads')}
+            n.receive({'who':'owner','name':'loads','args':load})
+            self.assertFalse(take(c,'clientPackets'))
+            if not lost:n.receive(state)
+            c.execute('now=now+299;CVPMPClient.tick()')
+            self.assertFalse([p for p in take(c,'clientPackets') if p['name']=='sync'])
+            c.execute('now=now+1;CVPMPClient.tick();CVPMPClient.tick()')
+            self.assertEqual(sum(p['name']=='sync' for p in take(c,'clientPackets')),int(lost))
+
     def test_restart_epoch_cancels_pending_and_cannot_be_reverted(self):
         n=Network();c=n.clients['owner'];s=n.server
         c.execute("menu(body);choose('IGUI_CVP_LinkStartCarry');finishStage()")

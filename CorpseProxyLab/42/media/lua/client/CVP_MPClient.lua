@@ -1,5 +1,6 @@
 if not isClient() then return end
 local W=require 'CVP_LinkWire'
+local Frames=require 'CVP_MPFrames'
 local G=require 'CVP_LinkGraph'
 local World=require 'CVP_World'
 local Motion=require 'CVP_Motion'
@@ -55,12 +56,13 @@ function api.request(p,name,args,callback)
     local why=C.connectionReason();if why then callback(false,nil,why);return end
     C.request=C.request+1
     local now=getTimestampMs();local payload={request=C.request,args=G.copy(args)}
-    C.pending[C.request]={callback=callback,time=now,epoch=C.epoch,player=p,name=name,payload=payload,nextRetry=now+2000,retries=0}
-    send(p,name,payload)
+    local entry={callback=callback,time=now,epoch=C.epoch,player=p,name=name,payload=payload,nextRetry=now+2000,retries=0}
     local id=C.request
+    C.pending[id]=entry
+    send(p,name,payload)
     return function()
-        local pending=C.pending[id]
-        if pending then pending.cancelled=true;send(p,'cancelRequest',{request=id}) end
+        if C.pending[id]~=entry or entry.cancelled or entry.result then return end
+        entry.cancelled=true;send(p,'cancelRequest',{request=id})
     end
 end
 C.actions=Actions.new(api);C.menu=Menu.new(api,C.actions);C.presentation=Presentation.new(C.host);C.api=api
@@ -134,15 +136,33 @@ local function drain()
         local reply=pending.result;pending.callback(reply.ok==true,reply.result,reply.reason)
     end
 end
+-- Stop both sent requests and actions still walking to their first target.
+-- Detach pending entries first so cleanup cannot send cancels into a new session.
+local function resetWorld()
+    C.ready=false
+    local pending=C.pending;C.pending={}
+    for _,entry in pairs(pending) do entry.callback(false,nil,'IGUI_CVP_QueueStopped') end
+    for _,job in pairs(C.actions.jobs) do
+        if not job.finished then job:finish(false,nil,'IGUI_CVP_QueueStopped') end
+    end
+    for _,r in pairs(C.rows) do untrack(r) end
+    C.presentation:clear()
+    C.graph=G.empty();C.index=nil;C.obstacles=nil;C.rows={};C.parts={};C.finals={}
+    C.appearances={};C.appearanceApplied=setmetatable({},{__mode='k'});C.appearanceRetry=setmetatable({},{__mode='k'})
+    C.orderedRows=nil;C.endpointRows=nil;C.displayEndpoints=nil;C.visualRevision=nil
+    C.host.players={};C.host.displayBodies={};C.host.visualOffsets=nil;C.host.visualJoints=nil
+    C.motionClock=nil;C.loads={};C.loadAssembly=nil;C.loadSequence=-1;C.loadRevision=nil
+    C.loadClock={};C.loadOwners={};C.loadReceived=nil;C.loadSampledAt=nil
+    C.stateWait=nil;C.revisionWait=nil;C.nextBody=0;C.sequence=-1;C.lastState=0
+end
 function C.apply(snapshot,args)
     local discover=C.epoch~=args.epoch
-    if C.epoch~=args.epoch then
-        if C.epoch then C.retiredEpochs[C.epoch]=true end
-        local pending=C.pending;C.pending={}
-        for _,entry in pairs(pending) do entry.callback(false,nil,'IGUI_CVP_QueueStopped') end
-        for _,r in pairs(C.rows) do untrack(r) end
-        C.rows={};C.parts={};C.loadAssembly=nil;C.assembly=nil;C.finals={};C.appearances={};C.appearanceApplied=setmetatable({},{__mode='k'});C.appearanceRetry=setmetatable({},{__mode='k'});C.presentation:clear()
-        C.epoch=args.epoch;C.endpointRows=nil;C.motionClock=nil;C.loadSequence=-1;C.loadClock={};C.loadOwners={};C.loadReceived=nil;C.stateWait=nil
+    if discover then
+        if C.epoch then
+            C.retiredEpochs[C.epoch]=true
+            resetWorld()
+        end
+        C.epoch=args.epoch
     end
     local previous=C.rows;local rows={};local now=getTimestampMs()
     local orderChanged=discover or not C.orderedRows
@@ -152,6 +172,7 @@ function C.apply(snapshot,args)
     local sampleTime=snapshot.sampledAt or Motion.time(C.motionClock,now)
     if C.graph.revision~=snapshot.graph.revision then C.visualRevision=nil end
     C.graph=snapshot.graph;C.index=snapshot.index
+    if C.revisionWait and C.graph.revision>=C.revisionWait.revision then C.revisionWait=nil end
     C.endpointRows=Motion.pushEndpoints(C.endpointRows,C.graph,sampleTime,newClock,snapshot.bodies)
     if not snapshot.motion and (args.sequence>=(C.loadSequence or -1) or C.loadRevision~=snapshot.graph.revision) then
         C.loads=snapshot.loads;C.loadSequence=args.sequence;C.loadRevision=snapshot.graph.revision
@@ -199,10 +220,17 @@ function C.apply(snapshot,args)
     C.sequence=args.sequence;C.lastState=now;C.ready=args.ready==true;C.protocolMismatch=nil;C.serverFailure=nil
     drain()
 end
+-- Loads are sent before the full graph in the same publication. Wait three
+-- publication intervals before requesting repair. Newer hints cannot defer it.
+local function awaitRevision(revision)
+    if C.revisionWait then
+        C.revisionWait.revision=math.max(C.revisionWait.revision,revision)
+    else C.revisionWait={revision=revision,due=getTimestampMs()+3*W.interval} end
+end
 local function receiveLoads(args)
     if not W.loadPage(args) or args.epoch~=C.epoch or args.sequence<=(C.loadSequence or -1) then return end
     if args.revision~=C.graph.revision then
-        if args.revision>C.graph.revision and getTimestampMs()>=C.nextSync then sync() end
+        if args.revision>C.graph.revision then awaitRevision(args.revision) end
         return
     end
     local part=C.loadAssembly
@@ -243,30 +271,14 @@ function C.receive(name,args)
         local motion=name=='motion'
         if not (motion and W.motionPage(args) or not motion and W.page(args)) or C.retiredEpochs[args.epoch] or C.epoch==args.epoch and args.sequence<=C.sequence then return end
         if motion and (args.epoch~=C.epoch or args.revision~=C.graph.revision) then
-            if (args.epoch~=C.epoch or args.revision>C.graph.revision) and getTimestampMs()>=C.nextSync then sync() end
+            if args.epoch~=C.epoch then
+                if getTimestampMs()>=C.nextSync then sync() end
+            elseif args.revision>C.graph.revision then awaitRevision(args.revision) end
             return
         end
-        local part=C.assembly
-        if part and part.epoch~=C.epoch and args.epoch==C.epoch then return end
-        if part and part.epoch==args.epoch and args.sequence<part.sequence then return end
-        -- Complete one full baseline per revision. Until its appearance is
-        -- acknowledged the server may keep sending full snapshots every 100 ms;
-        -- replacing unfinished pages each time can starve initial/recovery sync.
-        if part and part.epoch==args.epoch and not part.motion and part.revision==args.revision
-            and args.sequence>part.sequence then return end
-        if not part or part.epoch~=args.epoch or part.sequence~=args.sequence then
-            part={motion=motion,epoch=args.epoch,sequence=args.sequence,count=args.count,revision=args.revision,pages={},received=0,time=getTimestampMs(),ready=args.ready,sampledAt=args.sampledAt,frameSchema=args.frameSchema,intervalSeconds=args.intervalSeconds}
-            C.assembly=part
-        end
-        if part.motion~=motion or part.count~=args.count or part.revision~=args.revision or part.ready~=args.ready or part.sampledAt~=args.sampledAt or part.frameSchema~=args.frameSchema or part.intervalSeconds~=args.intervalSeconds then return end
-        if not part.pages[args.page] then part.received=part.received+1 end
-        part.pages[args.page]=args
-        local snapshot=part.received==part.count and W.assemble(part,motion and C.graph or nil)
-        if snapshot then
-            snapshot.motion=motion;C.assembly=nil;C.apply(snapshot,args)
-        elseif part.received==part.count then
-            C.assembly=nil;if getTimestampMs()>=C.nextSync then sync() end
-        end
+        local snapshot,repair=Frames.push(C,args,motion)
+        if snapshot then C.apply(snapshot,args)
+        elseif repair and getTimestampMs()>=C.nextSync then sync() end
     elseif args.epoch~=C.epoch then return
     elseif name=='result' then
         if not W.integer(args.request) or not W.integer(args.sequence) or type(args.ok)~='boolean' then return end
@@ -304,7 +316,11 @@ function C.receive(name,args)
 end
 local function serviceNetwork(now)
     local expired={};for id,pending in pairs(C.pending) do if now-pending.time>10000 then expired[#expired+1]=id end end
-    for _,id in ipairs(expired) do local pending=C.pending[id];C.pending[id]=nil;send(pending.player,'cancelRequest',{request=id});pending.callback(false,nil,'IGUI_CVP_ResultUnknown') end
+    for _,id in ipairs(expired) do
+        local pending=C.pending[id];C.pending[id]=nil
+        if not pending.result then send(pending.player,'cancelRequest',{request=id}) end
+        pending.callback(false,nil,'IGUI_CVP_ResultUnknown')
+    end
     for _,pending in pairs(C.pending) do
         if not pending.result and pending.epoch==C.epoch and pending.retries<3 and now>=pending.nextRetry
             and not C.connectionReason() then
@@ -312,7 +328,7 @@ local function serviceNetwork(now)
             send(pending.player,pending.cancelled and 'cancelRequest' or pending.name,pending.cancelled and {request=pending.payload.request} or pending.payload)
         end
     end
-    if C.assembly and now-C.assembly.time>5000 then C.assembly=nil end
+    Frames.expire(C,now)
     if C.loadAssembly and now-C.loadAssembly.time>1000 then C.loadAssembly=nil end
     for key,part in pairs(C.parts) do if now-part.time>5000 then C.parts[key]=nil end end
     -- A result whose state was lost is repaired with one explicit full sync rather
@@ -323,7 +339,8 @@ local function serviceNetwork(now)
     end
     if not waiting then C.stateWait=nil end
     if waiting and C.stateWait and now>=C.stateWait then C.stateWait=nil;sync()
-    elseif (not C.epoch or now-C.lastState>=3000) and now>=C.nextSync then sync() end
+    elseif now>=C.nextSync and (not C.epoch or now-C.lastState>=3000
+        or C.revisionWait and now>=C.revisionWait.due) then sync() end
 end
 local function applyLoads(now,dt)
     if not C.loadReceived or not C.ready then return end
@@ -431,6 +448,13 @@ Events.OnTick.Add(function()
     end
 end)
 Events.OnGameStart.Add(function()
+    if C.gameStarted then
+        -- A reconnect may reuse this Lua VM and the same server epoch.
+        resetWorld();Frames.clear(C)
+        C.session=getRandomUUID();C.epoch=nil;C.retiredEpochs={};C.request=0
+        C.started=nil;C.protocolMismatch=nil;C.serverFailure=nil
+    end
+    C.gameStarted=true
     View.clear();if CVPBodyPresentation then CVPBodyPresentation.clear() end;C.host.visualOffsets=nil;C.host.visualJoints=nil;C.visualRevision=nil
     for _,r in pairs(C.rows) do r.tracked=nil end
     C.presentation:clear();sync()
