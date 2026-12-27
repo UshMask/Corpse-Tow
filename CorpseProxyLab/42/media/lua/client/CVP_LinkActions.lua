@@ -7,6 +7,22 @@ local World=require 'CVP_World'
 local message=require 'CVP_LinkMessages'
 require 'Vehicles/TimedActions/ISPathFindAction'
 local Actions={};Actions.__index=Actions
+-- A waypoint blocked by another player can stall native pathfinding for 10 s.
+-- Keep x,y,z triples intact and preserve the order of the remaining approaches.
+local function removeOccupied(locations,p,z)
+    local players=getOnlinePlayers()
+    for n=0,players:size()-1 do
+        local other=players:get(n)
+        if other~=p and math.floor(other:getZ())==z then
+            local x,y=other:getX(),other:getY()
+            for i=#locations-2,1,-3 do
+                if (locations[i]-x)^2+(locations[i+1]-y)^2<.55^2 then
+                    for j=1,3 do table.remove(locations,i) end
+                end
+            end
+        end
+    end
+end
 function Actions.new(api) return setmetatable({api=api,jobs=setmetatable({},{__mode='k'})},Actions) end
 function Actions:begin(p,total,kind,after)
     local previous=self.jobs[p]
@@ -126,26 +142,33 @@ function Actions:begin(p,total,kind,after)
         local square=getCell():getGridSquare(math.floor(point.x),math.floor(point.y),math.floor(point.z))
         if square and p:getSquare() and p:getSquare():canReachTo(square)
             and math.floor(p:getZ())==math.floor(point.z) and (p:getX()-point.x)^2+(p:getY()-point.y)^2<=2.25 then arrival();return end
-        -- Native pathfinding can insist on an occupied waypoint until it times
-        -- out. Offer only free approaches, leaving movement and cancellation native.
-        local players=isClient() and getOnlinePlayers and getOnlinePlayers()
         local locations,z={},math.floor(point.z)
-        local function candidate(x,y)
-            if players then
-                for n=0,players:size()-1 do
-                    local other=players:get(n)
-                    if other~=p and math.floor(other:getZ())==z
-                        and (other:getX()-x)^2+(other:getY()-y)^2<.55^2 then return end
-                end
-            end
-            locations[#locations+1]=x;locations[#locations+1]=y;locations[#locations+1]=z
-        end
-        if not vehicle then candidate(point.x,point.y) end
+        if not vehicle then locations={point.x,point.y,z} end
         for i=0,7 do local angle=i*math.pi/4
-            candidate(point.x+math.cos(angle)*.85,point.y+math.sin(angle)*.85)
+            locations[#locations+1]=point.x+math.cos(angle)*.85
+            locations[#locations+1]=point.y+math.sin(angle)*.85;locations[#locations+1]=z
         end
+        local multiplayer=isClient() and getOnlinePlayers
+        if multiplayer then removeOccupied(locations,p,z) end
         if #locations==0 then self:finish(false,nil,'IGUI_CVP_NoPath');return end
         local path=ISPathFindAction:pathToNearest(p,locations);local stop=path.stop
+        if multiplayer then
+            -- A player can arrive while we walk. Recheck once on approach,
+            -- without completing the action early or retrying failed paths.
+            local update=path.update
+            path.update=function(a)
+                if (p:getX()-point.x)^2+(p:getY()-point.y)^2<=1.5^2 then
+                    a.update=update
+                    local before=#locations
+                    removeOccupied(locations,p,z)
+                    if #locations==0 then
+                        self:finish(false,nil,'IGUI_CVP_NoPath');a:forceStop();return
+                    end
+                    if #locations<before then p:getPathFindBehavior2():pathToNearestTable(locations) end
+                end
+                update(a)
+            end
+        end
         local start=path.start
         path.start=function(a)
             if start then start(a) end

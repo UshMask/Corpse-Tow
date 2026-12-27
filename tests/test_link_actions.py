@@ -282,6 +282,29 @@ class LinkActionTests(unittest.TestCase):
                     finishStage();assert(job.finished and #requests==2 and next(S.graph.links))
                 ''')
 
+    def test_player_arriving_during_walk_replans_once_without_early_completion(self):
+        l = scene(True); l.execute('''
+            car.x=6;local x,y=require('CVP_Geometry').anchor(car,'hitch')
+            local other=actor('IsoPlayer',x+5,y)
+            local reads,plans,updates=0,0,0
+            function getOnlinePlayers() reads=reads+1;return list({player,other}) end
+            player.getPathFindBehavior2=function() return {pathToNearestTable=function(_,rows)
+                plans=plans+1;assert(#rows==21)
+            end} end
+            local original=ISPathFindAction.pathToNearest
+            function ISPathFindAction:pathToNearest(p,locations)
+                local a=original(self,p,locations)
+                a.update=function() updates=updates+1 end
+                return a
+            end
+            local job=Actions:create(player,A,C,rope);finishStage()
+            local path=queued;path:start();path:update();assert(reads==1 and plans==0)
+            other.x=x+.85;player.x=x+1.4;player.y=y
+            path:update();path:update()
+            assert(reads==2 and plans==1 and updates==3 and queued==path)
+            path:stop();assert(job.finished and #requests==1 and rope:getContainer()==storage)
+        ''')
+
     def test_no_free_waypoints_preserves_item_and_sends_no_create(self):
         l = scene(True); l.execute('''
             car.x=6;local x,y=require('CVP_Geometry').anchor(car,'hitch')
