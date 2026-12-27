@@ -152,11 +152,15 @@ end
 function M.vehicleScreenHit(car,x,y,id)
     x,y=x or getMouseX(),y or getMouseY()
     local ext=car:getScript():getExtents();local base,top={},{}
+    local perspective=CVPViewpoint and CVPViewpoint.active and CVPViewpoint.active()
     local out=Vector3f.new()
     for i,corner in ipairs({{-1,-1},{1,-1},{1,1},{-1,1}}) do
         car:getWorldPos(corner[1]*ext:x()/2,0,corner[2]*ext:z()/2,out)
         for level,points in ipairs({base,top}) do
-            local z=car:getZ()+(level-1)*ext:y()/2.44949
+            -- In perspective the chassis sits above the tile. getWorldPos at
+            -- local height zero includes suspension height in world floors.
+            local z=car:getZ()
+            if level==2 then z=(perspective and out:z() or z)+ext:y()/2.44949 end
             local sx,sy=Feedback.projectPoint(out:x(),out:y(),z,id or 0)
             if not sx then return false end
             points[i]={x=sx,y=sy}

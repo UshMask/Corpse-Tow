@@ -360,12 +360,19 @@ class FocusedMenuTests(unittest.TestCase):
             end} end
             car.getWorldPos=function(_,x,y,z,out)
                 out.x=function() return x end;out.y=function() return z end
+                out.z=function() return 0 end
             end
             local Menu=require('CVP_Menu')
             assert(Menu.vehicleScreenHit(car,0,-2.5))
             assert(Menu.vehicleScreenHit(car,0,1.5))
             assert(not Menu.vehicleScreenHit(car,1.1,-2.5))
             assert(not Menu.vehicleScreenHit(car,0,-3.1))
+            car.getWorldPos=function(_,x,y,z,out)
+                out.x=function() return x end;out.y=function() return z end
+                out.z=function() return .15 end
+            end
+            assert(Menu.vehicleScreenHit(car,0,-3.1))
+            assert(not Menu.vehicleScreenHit(car,0,-3.2))
         ''')
 
     def test_viewpoint_roof_fallback_requires_actual_vehicle_contour(self):
