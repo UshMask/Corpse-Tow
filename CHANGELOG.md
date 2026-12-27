@@ -4,6 +4,8 @@ English player-facing release history. Latest release first.
 
 ## Corpse Tow 0.8.5 — unreleased
 
+- In multiplayer, walk to a free spot beside a tow point when another player is standing in the way.
+- In Viewpoint, use the vehicle’s projected roof and sides when the camera ray misses the ground. Nearby vehicles no longer trigger a Lua error during selection.
 - Stop a prepared attachment if another player changes the first body’s connection. Skip attaching a shared rope to a body that was claimed while you walked.
 - Check for a replacement body before detaching a missing one. Show all lines on the same vehicle even when a save uses both old and new vehicle keys.
 - Disable towing actions when the Java bridge is unavailable or the multiplayer view is out of date.
