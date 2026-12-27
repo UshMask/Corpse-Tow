@@ -168,12 +168,6 @@ function M.vehicleScreenHit(car,x,y,id)
     end
     return false
 end
--- Optional APIs differ between Java and Kahlua. Isolate a missing
--- polygon method without losing screen-space or native picking.
-local function polygonHit(car,x,y)
-    local poly=car:getPoly()
-    return poly:containsPoint(x,y)
-end
 local warned={}
 local function tryHit(mode,fn,...)
     local ok,hit=pcall(fn,...)
@@ -188,14 +182,6 @@ function M.vehicleName(car)
     local name=car:getScript():getName()
     return (getTextOrNull and getTextOrNull('IGUI_VehicleName'..name)) or name
 end
-local function viewpointMouse()
-    local mouse=Viewpoint and Viewpoint.Mouse
-    if not mouse or not mouse.worldX or not mouse.worldY then return end
-    local okX,x=pcall(mouse.worldX);local okY,y=pcall(mouse.worldY)
-    if not okX or not okY then return end
-    if type(x)~='number' or type(y)~='number' or x~=x or y~=y then return end
-    return x,y
-end
 function M.vehicleInRange(p,car)
     return car:getSquare() and math.floor(car:getZ())==math.floor(p:getZ())
         and (car:getX()-p:getX())^2+(car:getY()-p:getY())^2<=144
@@ -204,8 +190,10 @@ end
 -- candidate, but never turn an ordinary ground click into a vehicle click.
 function M.pickVehicle(p,native)
     if native and not M.vehicleInRange(p,native) then return end
-    local x,y=viewpointMouse()
-    if not native and not x then return end
+    -- A Viewpoint roof can be above the horizon (no ground ray). VehiclePoly
+    -- isn't exposed to Kahlua in 42.23. Use the visible faces in this camera.
+    if not native and not (CVPViewpoint and CVPViewpoint.active
+        and tryHit('camera',CVPViewpoint.active)) then return end
     local vehicles=getCell():getVehicles():iterator()
     local found,choices=native,nil
     local mx,my,id=getMouseX(),getMouseY(),p.getPlayerNum and p:getPlayerNum() or 0
@@ -213,7 +201,7 @@ function M.pickVehicle(p,native)
     while vehicles:hasNext() do local car=vehicles:next()
         if car==native then seenNative=true
         elseif M.vehicleInRange(p,car)
-            and (x and tryHit('polygon',polygonHit,car,x,y) or tryHit('projection',M.vehicleScreenHit,car,mx,my,id)) then
+            and tryHit('projection',M.vehicleScreenHit,car,mx,my,id) then
             if found then
                 choices=choices or {found}
                 choices[#choices+1]=car

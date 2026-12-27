@@ -257,6 +257,34 @@ class LinkActionTests(unittest.TestCase):
                     assert(rope:getContainer()~=CVPEquipmentRuntime.container);intact(body)
                 ''')
 
+    def test_occupied_waypoint_stops_in_reach_without_bypassing_action(self):
+        for client in (False, True):
+            with self.subTest(client=client):
+                l = scene(client); l.execute('''
+                    local native,complete=0,0
+                    ISPathFindAction.update=function() native=native+1 end
+                    local original=ISPathFindAction.pathToNearest
+                    function ISPathFindAction:pathToNearest(...)
+                        local a=original(self,...);a.update=self.update
+                        a.forceComplete=function() complete=complete+1 end
+                        return a
+                    end
+                    car.x=6;local job=Actions:create(player,A,C,rope);finishStage()
+                    local path=queued;assert(path.isPath);path:start();path:update()
+                    local x,y=require('CVP_Geometry').anchor(car,'hitch')
+                    player.x=x;player.y=y-.76
+                    local sq=player:getSquare();local reach=sq.canReachTo
+                    sq.canReachTo=function() return false end;path:update();sq.canReachTo=reach
+                    player.pressedMovement=function() return true end;path:update()
+                    player.pressedMovement=function() return false end
+                    player.pressedCancelAction=function() return true end;path:update()
+                    assert(native==4 and complete==0)
+                    player.pressedCancelAction=function() return false end;path:update()
+                    assert(complete==1 and #requests==1 and rope:getContainer()==storage)
+                    path.onComplete();assert(queued.endpoint=='vehicle')
+                    finishStage();assert(job.finished and #requests==2 and next(S.graph.links))
+                ''')
+
     def test_failed_path_preserves_equipment(self):
         l = scene(); l.execute('''
             player.x=-5;local job=Actions:create(player,A,C,rope);noPath=true;finishStage()

@@ -95,14 +95,17 @@ class FocusedMenuTests(unittest.TestCase):
 
     def test_optional_vehicle_picking_can_fall_back_without_polygon(self):
         l=client();l.execute('''
-            Viewpoint={Mouse={worldX=function() return 1 end,worldY=function() return 2 end}}
+            CVPViewpoint={active=function() return true end}
             local Menu=require('CVP_Menu')
-            car.getPoly=function() return {} end
+            local reads=0
+            car.getPoly=function() reads=reads+1;error('not exposed') end
+            Viewpoint={Mouse={worldX=function() return 1 end,worldY=function() return 2 end}}
             Menu.vehicleScreenHit=function(v) return v==car end
-            assert(Menu.viewpointVehicle(player)==car)
-            car.getPoly=function() error('unavailable') end
+            assert(Menu.viewpointVehicle(player)==car and reads==0)
             Menu.vehicleScreenHit=function() error('adapter unloaded') end
             assert(Menu.viewpointVehicle(player)==nil)
+            CVPViewpoint.active=function() error('camera unloaded') end
+            assert(Menu.viewpointVehicle(player)==nil and Menu.pickVehicle(player,car)==car)
         ''')
 
     def test_joint_is_not_reported_as_a_free_end(self):
@@ -367,16 +370,18 @@ class FocusedMenuTests(unittest.TestCase):
 
     def test_viewpoint_roof_fallback_requires_actual_vehicle_contour(self):
         l=client();l.execute('''
-            Viewpoint={Mouse={worldX=function() return 1 end,worldY=function() return 2 end}}
-            car.getPoly=function() return {containsPoint=function(_,x,y) return x==1 and y==2 end} end
+            CVPViewpoint={active=function() return true end}
+            Viewpoint={Mouse={worldX=function() return nil end,worldY=function() return nil end}}
             local Menu=require('CVP_Menu')
+            local hit=true
+            Menu.vehicleScreenHit=function(v) return v==car and hit end
             assert(Menu.viewpointVehicle(player)==car)
             assert(Menu.begin(player,context,{},true).vehicle==car)
-            Viewpoint.Mouse.worldX=function() return 3 end
+            hit=false
             assert(Menu.viewpointVehicle(player)==nil)
-            Viewpoint.Mouse.worldX=function() return nil end
+            hit=true;CVPViewpoint.active=function() return false end
             assert(Menu.viewpointVehicle(player)==nil)
-            Viewpoint.Mouse.worldX=function() return 1 end
+            CVPViewpoint.active=function() return true end
             car.z=1;assert(Menu.viewpointVehicle(player)==nil)
         ''')
 
