@@ -192,7 +192,7 @@ function Actions:create(p,a,b,gear,after)
     return job
 end
 function Actions:command(p,id,revision,side,op,target,after,gear)
-    local job=self:begin(p,1,op=='remove' and 'detach' or 'attach',after)
+    local job=self:begin(p,1,op=='remove' and 'collect' or 'attach',after)
     if op=='extend' then
         if not gear then job:finish(false,nil,'IGUI_CVP_NeedGear');return job end
         job.gear=gear

@@ -37,7 +37,8 @@ class LinkExtensionTests(unittest.TestCase):
             local remove
             for _,opt in ipairs(options) do if opt.label==getText('IGUI_CVP_LinkRemoveRopeSection') then remove=opt end end
             assert(remove and remove.toolTip.description==getText('IGUI_CVP_RemoveExtendedHint'))
-            remove.run();completeJob()
+            remove.run();local job=completeJob()
+            assert(job.feedback.kind=='collect' and job.feedback.done==1 and job.feedback.total==1)
             assert(rope:getContainer()==storage and extra:getContainer()==storage and extra.md.tag=='nested extra')
             assert(not next(S.graph.links));intact(body)
         ''')
@@ -125,6 +126,26 @@ class LinkExtensionTests(unittest.TestCase):
             assert(E.get(primary)==original and E.get(secondary)==extra)
             bag.inv:Remove(conflict);assert(remove())
             assert(destination:getItemWithID(42)==original and destination:getItemWithID(43)==extra)
+        ''')
+
+    def test_first_checkpoint_timeout_resumes_pair_after_reload(self):
+        a=ledger();a.execute('''
+            base();local secondary=assert(extend());failCheckpointAt=checkpoints+1
+            local ok,why=remove()
+            assert(not ok and why=='IGUI_CVP_FirstReturnPending')
+            assert(persisted.rows[primary].state=='returning' and persisted.rows[secondary].state=='held')
+            assert(#destination.rows==1 and destination.rows[1]==original)
+        ''')
+        b=ledger(plain(a.globals().persisted))
+        b.globals().first=b.table_from(plain(a.globals().original.state),recursive=True)
+        b.globals().savedTarget=b.table_from(plain(a.globals().target.md),recursive=True)
+        b.execute('''
+            source:Remove(original);local delivered=destination:AddItem(item(first))
+            target.md=savedTarget
+            assert(E.recover(target) and transfers==0 and E.links().links.section.returning)
+            assert(remove() and transfers==1 and #destination.rows==2)
+            assert(destination:getItemWithID(42)==delivered and destination:getItemWithID(43).state.name=='extension')
+            assert(not next(E.links().links))
         ''')
 
     def test_second_checkpoint_timeout_requires_reconciliation_before_retry(self):

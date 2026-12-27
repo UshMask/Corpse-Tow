@@ -182,8 +182,11 @@ local function checkpoint(owner)
     local object=owner.kind=='player' and owner.object or owner.square
     if not object then return false,'equipment owner unavailable' end
     local ok,result=SaveJobs.call(owner.kind=='player' and 'checkpointPlayer' or 'checkpointSquare',object)
-    if not ok or result~=true then runtime.retryAfter=(getTimestampMs and getTimestampMs() or 0)+5000 end
-    return ok and result==true,not ok and tostring(result) or result~=true and 'equipment checkpoint not acknowledged' or nil
+    if ok and result==true then return true end
+    runtime.retryAfter=(getTimestampMs and getTimestampMs() or 0)+5000
+    -- Both a thrown timeout and a missing acknowledgement leave the intent pending.
+    if not ok and not tostring(result):find('outcome unknown',1,true) then return false,tostring(result) end
+    return false,'equipment checkpoint not acknowledged'
 end
 local function describe(c,body,ground,square)
     if ground then
@@ -645,6 +648,12 @@ function E.releaseLink(id,revision,destination,transfer)
             local remaining=a.state=='released' and b or a
             if remaining.state~='held' then return false,'IGUI_CVP_PartialPending' end
             return false,'IGUI_CVP_PartialReturn'
+        end
+        -- The first handoff may already be visible in the inventory without
+        -- a durable receipt. Do not claim either rope was returned yet.
+        if a and b and a.state=='returning' and b.state=='held'
+            and reason=='equipment checkpoint not acknowledged' then
+            return false,'IGUI_CVP_FirstReturnPending'
         end
         return false,reason
     end

@@ -194,6 +194,17 @@ class FocusedMenuTests(unittest.TestCase):
             assert(found)
         ''')
 
+    def test_shared_rope_progress_counts_sections_and_returns_one_original(self):
+        l=client();l.execute('''
+            carMenu();choose('IGUI_CVP_TieNearestBodies');completeJob()
+            local before=storage:getItems():size()
+            carMenu();choose('IGUI_CVP_DismantleAll')
+            local job=completeJob()
+            assert(job.feedback.kind=='collect' and job.feedback.total==2 and job.feedback.done==2)
+            assert(not next(S.graph.links) and rope:getContainer()==storage)
+            assert(storage:getItems():size()==before+1)
+        ''')
+
     def test_methods_live_inside_mod_menu_and_stale_end_explains_refresh(self):
         l=client();l.execute('''
             carMenu()
@@ -289,6 +300,51 @@ class FocusedMenuTests(unittest.TestCase):
             end
         ''')
 
+
+    def test_native_vehicle_behind_overlap_requires_explicit_choice(self):
+        l=client();l.execute('''
+            local front={};for k,v in pairs(car) do front[k]=v end
+            front.md={};front.x=1;front.getId=function() return 99 end;front.getSqlId=front.getId
+            cell.getVehicles=function() return {iterator=function()
+                local rows={car,front};local i=0
+                return {hasNext=function() return i<2 end,next=function() i=i+1;return rows[i] end}
+            end} end
+            local M=require('CVP_Menu')
+            M.vehicleScreenHit=function(v) return v==front end
+            carMenu()
+            local select=assert(menuBranch(context,getText('IGUI_CVP_ChooseVehicle'))).subMenu
+            assert(#select.children==2 and not menuBranch(context,getText('IGUI_CVP_TieNearestBodies')))
+            for i,v in ipairs({front,car}) do
+                local choice=select.children[i];choice.onHighlight(choice,{player=0},true)
+                assert(require('CVP_Feedback').previews[0].vehicle==v)
+                assert(menuBranch(choice.subMenu,getText('IGUI_CVP_TieNearestBodies')))
+            end
+            assert(rope:getContainer()==storage and not next(S.graph.links))
+            local selected
+            CVPRuntime.actions.ropeBatch=function(_,p,ref) selected=ref.native end
+            menuBranch(select.children[1].subMenu,getText('IGUI_CVP_TieNearestBodies')).run()
+            assert(selected==99)
+            M.vehicleScreenHit=function() error('optional projection failed') end
+            CVPViewpoint={active=function() return true end,project=function() error('adapter unloaded') end}
+            carMenu();assert(menuBranch(context,getText('IGUI_CVP_TieNearestBodies')))
+        ''')
+
+    def test_standard_camera_projects_roof_with_viewport_offset_and_zoom(self):
+        l=client();l.execute('''
+            CVPViewpoint=nil
+            IsoUtils={XToScreen=function(x) return x*20 end,YToScreen=function(x,y,z) return (y-z)*20 end}
+            IsoCamera={getOffX=function() return 20 end,getOffY=function() return 40 end,
+                getScreenLeft=function() return 100 end,getScreenTop=function() return 200 end}
+            getCore=function() return {getZoom=function() return 2 end} end
+            car.getScript=function() return {getExtents=function()
+                return {x=function() return 2 end,y=function() return 2.44949 end,z=function() return 4 end}
+            end} end
+            car.getWorldPos=function(_,x,y,z,out) out.xx=x;out.yy=z end
+            local M=require('CVP_Menu')
+            assert(M.vehicleScreenHit(car,90,155,0))
+            assert(not M.vehicleScreenHit(car,101,155,0))
+            assert(not M.pickVehicle(player,nil))
+        ''')
 
     def test_projected_roof_and_sides_do_not_pick_adjacent_ground(self):
         l=client();l.execute('''

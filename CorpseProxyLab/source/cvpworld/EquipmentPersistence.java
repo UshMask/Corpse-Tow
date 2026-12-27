@@ -69,7 +69,7 @@ public final class EquipmentPersistence {
         if(acknowledgements.containsKey(task)) acknowledgements.put(task,true);
     } }
     public static final class SaveJob {
-        final Path world; final long started=System.nanoTime();
+        final Path world; long phaseStarted=System.nanoTime(); boolean acknowledged;
         Probe completion,readback; Object task; Runnable accepted, rejected; Object value=Boolean.TRUE;
         java.util.concurrent.Future<Boolean> future; Exception failure; boolean done;
         SaveJob() throws IOException { world=saveDir(); }
@@ -84,8 +84,13 @@ public final class EquipmentPersistence {
         if(job.failure!=null) throw job.failure;
         if(job.done) return 1;
         try {
-            if(job.future==null && (Boolean.TRUE.equals(acknowledgements.get(job.task)) || job.completion.saved()))
-                job.future=io.submit(()->job.readback.saved());
+            // A stalled frame may observe native completion after the original
+            // deadline. Give the first readback its own budget, never each retry.
+            if(job.completion!=null && !job.acknowledged
+                    && (Boolean.TRUE.equals(acknowledgements.get(job.task)) || job.completion.saved())) {
+                job.acknowledged=true;
+                job.phaseStarted=System.nanoTime();
+            }
             if(job.future!=null && job.future.isDone()) {
                 if(job.future.get()) {
                     if(job.accepted!=null) job.accepted.run();job.done=true;acknowledgements.remove(job.task);return 1;
@@ -94,8 +99,10 @@ public final class EquipmentPersistence {
                 job.future=null;
             }
             // Writes must finish, even after UI cancellation; never race an atomic replacement.
-            if(job.completion!=null && System.nanoTime()-job.started>TIMEOUT_NANOS)
+            if(job.completion!=null && System.nanoTime()-job.phaseStarted>TIMEOUT_NANOS)
                 throw new IOException("checkpoint outcome unknown; keep recovery record");
+            if(job.acknowledged && job.future==null)
+                job.future=io.submit(()->job.readback.saved());
             return 0;
         } catch(Exception error) { if(job.future!=null && job.rejected!=null) job.rejected.run();acknowledgements.remove(job.task);job.failure=error;throw error; }
     }

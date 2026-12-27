@@ -354,12 +354,24 @@ public class ValidateWorld {
             job.accepted=()->{if(Thread.currentThread()!=game) throw new AssertionError("accept off game thread");accepted[0]++;};
             if(EquipmentPersistence.poll(job)!=0 || started.getCount()!=1) throw new AssertionError("readback before native acknowledgement");
             EquipmentPersistence.completed(task);
+            // Simulate a long frame before the first poll that observes the acknowledgement.
+            job.phaseStarted-=EquipmentPersistence.TIMEOUT_NANOS+1;
             if(EquipmentPersistence.poll(job)!=0) throw new AssertionError("readback completed while blocked");
             if(!started.await(1,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("reader not started");
             // Completion latch survives draining/releasing the engine's original save task.
             if(EquipmentPersistence.poll(job)!=0) throw new AssertionError("pending reader ignored");
             release.countDown();finishJob(job);EquipmentPersistence.result(job);
             if(accepted[0]!=1) throw new AssertionError("duplicate save completion");
+            var missing=EquipmentPersistence.checkpointJob(new Object(),()->false,()->true);
+            missing.phaseStarted-=EquipmentPersistence.TIMEOUT_NANOS+1;
+            rejects(()->EquipmentPersistence.poll(missing));
+            if(missing.future!=null) throw new AssertionError("unacknowledged checkpoint reached readback");
+            var mismatch=EquipmentPersistence.checkpointJob(new Object(),()->true,()->false);
+            if(EquipmentPersistence.poll(mismatch)!=0) throw new AssertionError("mismatch accepted");
+            mismatch.future.get(1,java.util.concurrent.TimeUnit.SECONDS);
+            mismatch.phaseStarted-=EquipmentPersistence.TIMEOUT_NANOS+1;
+            rejects(()->EquipmentPersistence.poll(mismatch));
+            if(mismatch.future!=null) throw new AssertionError("mismatch renewed readback budget");
             int[] rejected={0};var bad=new EquipmentPersistence.SaveJob();
             bad.future=java.util.concurrent.CompletableFuture.failedFuture(new java.io.IOException("injected disk failure"));
             bad.rejected=()->rejected[0]++;

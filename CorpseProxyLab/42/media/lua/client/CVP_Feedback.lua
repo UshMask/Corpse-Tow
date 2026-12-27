@@ -58,17 +58,22 @@ function F.preview(option,menu,enabled,bodies,vehicle,ordered,endpoints)
         highlight(F.previews[id],id,true)
     elseif F.previews[id] and F.previews[id].option==option then highlight(F.previews[id],id,false);F.previews[id]=nil end
 end
-local function project(x,y,z,id)
-    local cell=getCell and getCell()
-    local square=cell and cell:getGridSquare(math.floor(x),math.floor(y),math.floor(z))
-    if square and square.isCanSee and not square:isCanSee(id) then return end
-    if CVPViewpoint and CVPViewpoint.active() then
+-- Picking needs the same camera and viewport offsets as the HUD, but a
+-- projected roof corner is not a world square to check for visibility.
+function F.projectPoint(x,y,z,id)
+    if CVPViewpoint and CVPViewpoint.active and CVPViewpoint.active() then
         if CVPViewpoint.project(x,y,z) then return CVPViewpoint.screenX(),CVPViewpoint.screenY() end
         return
     end
     local zoom=getCore():getZoom(id)
     return (IsoUtils.XToScreen(x,y,z,0)-IsoCamera.getOffX(id))/zoom+IsoCamera.getScreenLeft(id),
         (IsoUtils.YToScreen(x,y,z,0)-IsoCamera.getOffY(id))/zoom+IsoCamera.getScreenTop(id)
+end
+local function project(x,y,z,id)
+    local cell=getCell and getCell()
+    local square=cell and cell:getGridSquare(math.floor(x),math.floor(y),math.floor(z))
+    if square and square.isCanSee and not square:isCanSee(id) then return end
+    return F.projectPoint(x,y,z,id)
 end
 local function empty(t) for _ in pairs(t) do return false end;return true end
 local function showSuccess()

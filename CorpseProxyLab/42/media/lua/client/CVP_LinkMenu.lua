@@ -259,10 +259,8 @@ function Context:continueBody(parent,ref,body,primary)
         local source=self.api.host.body(row.tail.source)
         local why=self:bodyReason(body) or not World.towingEnabled() and 'IGUI_CVP_TowingDisabled'
             or math.abs(row.car:getCurrentSpeedKmHour())>1 and 'IGUI_CVP_StopVehicle'
-        local name=row.car:getScript():getName()
-        name=(getTextOrNull and getTextOrNull('IGUI_VehicleName'..name)) or name
         local label=#choices==1 and getText('IGUI_CVP_ContinueTrain')
-            or getText('IGUI_CVP_TrainVehicleChoice',tostring(i),name)
+            or getText('IGUI_CVP_TrainVehicleChoice',tostring(i),Menu.vehicleName(row.car))
         local opt=self:option(sub,label,why,function()
             self.actions:ropeBatch(self.p,row.root,{ref},self.finish,false,row.tail.id)
         end,source and {source,body} or {body},row.car,
@@ -297,18 +295,11 @@ end
 
 function Context:nearbyCars()
     if self.cars then return self.cars end
-    local p,scope=self.p,self.scope
-    local x,y,floor=p:getX(),p:getY(),math.floor(p:getZ())
     local cars={};local iterator=getCell():getVehicles():iterator()
     while iterator:hasNext() do local v=iterator:next()
-        if (not scope.vehicle or v==scope.vehicle) and v:getSquare() and math.floor(v:getZ())==floor
-            and (v:getX()-x)^2+(v:getY()-y)^2<=144 then
-            cars[#cars+1]=v
-            if scope.vehicle then break end
-        end
+        if Menu.vehicleInRange(self.p,v) then cars[#cars+1]=v end
     end
-    -- bodyChoices orders the filtered candidates by stop state, anchor
-    -- distance and car ID. A vehicle click can only select one car.
+    -- bodyChoices orders candidates by stop state, anchor distance and car ID.
     self.cars=cars
     return cars
 end
@@ -363,10 +354,9 @@ function Context:bodyMenu(b,n)
     end
     for _,choice in ipairs(vehicleChoices) do
         local car,anchor=choice.car,choice.anchor
-        local name=car:getScript():getName();name=(getTextOrNull and getTextOrNull('IGUI_VehicleName'..name)) or name
         local from=G.copy(ref);from.point=point or Geometry.nearestPoint(b,car,anchor)
         local label=#vehicleChoices==1 and getText('IGUI_CVP_AttachCar')
-            or getText('IGUI_CVP_VehicleChoice',name,string.format('%.1f',choice.distance))
+            or getText('IGUI_CVP_VehicleChoice',Menu.vehicleName(car),string.format('%.1f',choice.distance))
         local root=carReference(car,api.host.vehicleKey and api.host.vehicleKey(car),anchor)
         local opt=self:target(carMenu,root,label,from,b,car,single and not reconnect and #vehicleChoices==1)
         local tip=opt.toolTip or ISWorldObjectContextMenu.addToolTip()
@@ -697,12 +687,34 @@ function Context:tractorMenu(car,isHorse)
 
 end
 
+-- Each submenu owns its quick actions as well as its advanced entries.
+-- Building both under the original context would still expose a default car.
+function Context:chooseVehicle(cars)
+    local p=self.p
+    -- Child views share the same sorted body list for this menu opening.
+    if not self.held then self:nearbyBodies() end
+    table.sort(cars,function(a,b)
+        local da=(a:getX()-p:getX())^2+(a:getY()-p:getY())^2
+        local db=(b:getX()-p:getX())^2+(b:getY()-p:getY())^2
+        return da<db or da==db and a:getId()<b:getId()
+    end)
+    for i,car in ipairs(cars) do
+        local meters=math.sqrt((car:getX()-p:getX())^2+(car:getY()-p:getY())^2)
+        local label=getText('IGUI_CVP_VehicleChoice',Menu.vehicleName(car),string.format('%.1f',meters))
+        local context,opt=Menu.sub(self.scope.root,tostring(i)..'. '..label)
+        Menu.highlight(opt,{},car)
+        local scope={vehicle=car,material=self.scope.material,root=Menu.sub(context,getText('IGUI_CVP_MoreActions'))}
+        local view=setmetatable({scope=scope,context=context},{__index=self})
+        view:tractorMenu(car,false)
+    end
+end
+
 function Context:fill()
     local objects=self.objects
     local p,context,graph,scope=self.p,self.context,self.graph,self.scope
     local held,heldLink=self.held,self.heldLink
     local picked
-    if not scope.bodyClick and not scope.vehicle then picked=Menu.groundSquare(p,context) end
+    if not scope.bodyClick and not scope.vehicle and not scope.vehicleChoices then picked=Menu.groundSquare(p,context) end
     -- Native animal picking includes the model above its ground square.
     local fetch=ISWorldObjectContextMenu and ISWorldObjectContextMenu.fetchVars
     local animals=fetch and fetch.clickedAnimals or {}
@@ -718,10 +730,10 @@ function Context:fill()
         for n,b in ipairs(self:nearbyBodies()) do
             if scope:allows(b) then self:bodyMenu(b,n) end
         end
+    elseif not self.horseClicked and scope.vehicleChoices then
+        self:chooseVehicle(scope.vehicleChoices)
     elseif not self.horseClicked and scope.vehicle then
-        for _,car in ipairs(self:nearbyCars()) do
-            if car==scope.vehicle then self:tractorMenu(car,false);break end
-        end
+        if Menu.vehicleInRange(p,scope.vehicle) then self:tractorMenu(scope.vehicle,false) end
     elseif not self.horseClicked then
         local ends,squares={},{}
         if picked then squares[picked]=true

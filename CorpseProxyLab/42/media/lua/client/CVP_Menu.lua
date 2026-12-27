@@ -106,6 +106,14 @@ function M.groundSquare(p,context)
         or math.abs(x)>10000000 or math.abs(y)>10000000 then return end
     return getCell():getGridSquare(math.floor(x),math.floor(y),z)
 end
+local function viewpointEnd(mx,my,rx,ry,rz,fx,fy,fz)
+    if not CVPViewpoint.active() then return false end
+    if not CVPViewpoint.project(rx,ry,rz+.15) then return end
+    local sx,sy=CVPViewpoint.screenX(),CVPViewpoint.screenY()
+    if not CVPViewpoint.project(fx,fy,fz+.15) then return end
+    local tx,ty=CVPViewpoint.screenX(),CVPViewpoint.screenY()
+    return (mx-tx)^2+(my-ty)^2<(mx-sx)^2+(my-sy)^2 and 'front' or 'hitch'
+end
 -- Capture the chosen end when opening the menu, before walking changes position.
 function M.vehiclePoint(p,car,where,clicked)
     local geometry=require 'CVP_Geometry'
@@ -114,15 +122,15 @@ function M.vehiclePoint(p,car,where,clicked)
     local x,y=where:getX(),where:getY()
     if clicked and not (JoypadState and JoypadState.players[p:getPlayerNum()+1]) then
         local mx,my=getMouseX(),getMouseY()
-        if CVPViewpoint and CVPViewpoint.active and CVPViewpoint.active() then
-            if CVPViewpoint.project(rx,ry,rz+.15) then
-                local sx,sy=CVPViewpoint.screenX(),CVPViewpoint.screenY()
-                if CVPViewpoint.project(fx,fy,fz+.15) then
-                    local tx,ty=CVPViewpoint.screenX(),CVPViewpoint.screenY()
-                    return (mx-tx)^2+(my-ty)^2<(mx-sx)^2+(my-sy)^2 and 'front' or 'hitch'
-                end
-            end
-        elseif screenToIsoX and screenToIsoY then
+        local standard=true
+        if CVPViewpoint and CVPViewpoint.active then
+            local ok,point=pcall(viewpointEnd,mx,my,rx,ry,rz,fx,fy,fz)
+            if ok and point then return point end
+            -- A broken projection must not apply standard-camera coordinates
+            -- to a different camera. Fall back to the player's nearest end.
+            standard=ok and point==false
+        end
+        if standard and screenToIsoX and screenToIsoY then
             x=screenToIsoX(p:getPlayerNum(),mx,my,car:getZ())
             y=screenToIsoY(p:getPlayerNum(),mx,my,car:getZ())
         end
@@ -141,8 +149,7 @@ local function insideFace(face,x,y)
     end
     return sign~=nil
 end
-function M.vehicleScreenHit(car,x,y)
-    if not CVPViewpoint or not CVPViewpoint.active or not CVPViewpoint.active() then return false end
+function M.vehicleScreenHit(car,x,y,id)
     x,y=x or getMouseX(),y or getMouseY()
     local ext=car:getScript():getExtents();local base,top={},{}
     local out=Vector3f.new()
@@ -150,8 +157,9 @@ function M.vehicleScreenHit(car,x,y)
         car:getWorldPos(corner[1]*ext:x()/2,0,corner[2]*ext:z()/2,out)
         for level,points in ipairs({base,top}) do
             local z=car:getZ()+(level-1)*ext:y()/2.44949
-            if not CVPViewpoint.project(out:x(),out:y(),z) then return false end
-            points[i]={x=CVPViewpoint.screenX(),y=CVPViewpoint.screenY()}
+            local sx,sy=Feedback.projectPoint(out:x(),out:y(),z,id or 0)
+            if not sx then return false end
+            points[i]={x=sx,y=sy}
         end
     end
     if insideFace(top,x,y) then return true end
@@ -166,9 +174,6 @@ local function polygonHit(car,x,y)
     local poly=car:getPoly()
     return poly:containsPoint(x,y)
 end
-local function projectedHit(car)
-    return M.vehicleScreenHit(car)
-end
 local warned={}
 local function tryHit(mode,fn,...)
     local ok,hit=pcall(fn,...)
@@ -179,26 +184,50 @@ local function tryHit(mode,fn,...)
     end
     return false
 end
-function M.viewpointVehicle(p)
+function M.vehicleName(car)
+    local name=car:getScript():getName()
+    return (getTextOrNull and getTextOrNull('IGUI_VehicleName'..name)) or name
+end
+local function viewpointMouse()
     local mouse=Viewpoint and Viewpoint.Mouse
     if not mouse or not mouse.worldX or not mouse.worldY then return end
     local okX,x=pcall(mouse.worldX);local okY,y=pcall(mouse.worldY)
     if not okX or not okY then return end
     if type(x)~='number' or type(y)~='number' or x~=x or y~=y then return end
-    local vehicles=getCell():getVehicles():iterator();local found
+    return x,y
+end
+function M.vehicleInRange(p,car)
+    return car:getSquare() and math.floor(car:getZ())==math.floor(p:getZ())
+        and (car:getX()-p:getX())^2+(car:getY()-p:getY())^2<=144
+end
+-- A native hit can be behind another model's roof. Keep that hit as a
+-- candidate, but never turn an ordinary ground click into a vehicle click.
+function M.pickVehicle(p,native)
+    if native and not M.vehicleInRange(p,native) then return end
+    local x,y=viewpointMouse()
+    if not native and not x then return end
+    local vehicles=getCell():getVehicles():iterator()
+    local found,choices=native,nil
+    local mx,my,id=getMouseX(),getMouseY(),p.getPlayerNum and p:getPlayerNum() or 0
+    local seenNative=false
     while vehicles:hasNext() do local car=vehicles:next()
-        if car:getSquare() and math.floor(car:getZ())==math.floor(p:getZ())
-            and (car:getX()-p:getX())^2+(car:getY()-p:getY())^2<=144
-            and (tryHit('polygon',polygonHit,car,x,y) or tryHit('projection',projectedHit,car)) then
-            -- Overlapping vehicles are ambiguous; do not choose by list order.
-            if found then return end
-            found=car
+        if car==native then seenNative=true
+        elseif M.vehicleInRange(p,car)
+            and (x and tryHit('polygon',polygonHit,car,x,y) or tryHit('projection',M.vehicleScreenHit,car,mx,my,id)) then
+            if found then
+                choices=choices or {found}
+                choices[#choices+1]=car
+            else found=car end
         end
     end
+    if native and not seenNative then return end
+    if choices then return nil,choices end
     return found
 end
+function M.viewpointVehicle(p) return M.pickVehicle(p,nil) end
 function M.begin(p,context,objects,focused,available)
     local v=p:getVehicle()
+    local choices
     local clicked={};local any=false;local count=0
     local joypad=JoypadState and JoypadState.players[p:getPlayerNum()+1]
     if not v and joypad then
@@ -209,9 +238,9 @@ function M.begin(p,context,objects,focused,available)
         -- Corpse picking applies zoom internally; vehicle picking takes scaled coordinates.
         local body=picker.PickCorpse and picker:PickCorpse(getMouseX(),getMouseY())
         if World.towable(body) then clicked[body]=true;any=true;count=1
-        else v=picker:PickVehicle(getMouseXScaled(),getMouseYScaled()) or M.viewpointVehicle(p) end
+        else v,choices=M.pickVehicle(p,picker:PickVehicle(getMouseXScaled(),getMouseYScaled())) end
     end
-    if not v and not any then
+    if not v and not any and not choices then
         -- Explicit corpse objects are valid fallback targets; a tile is not a hit
         -- on every corpse lying on it. Ground clicks use the nearby submenu.
         for _,o in ipairs(objects) do
@@ -219,7 +248,8 @@ function M.begin(p,context,objects,focused,available)
         end
     end
     local root=context
-    if focused or not v and not any then root=M.sub(context,getText(focused and 'IGUI_CVP_MoreActions' or 'IGUI_CVP_TowingMenu')) end
+    if choices then root=M.sub(context,getText('IGUI_CVP_ChooseVehicle'))
+    elseif focused or not v and not any then root=M.sub(context,getText(focused and 'IGUI_CVP_MoreActions' or 'IGUI_CVP_TowingMenu')) end
     if Feedback.active[p] then
         local opt=root:addOption(getText('IGUI_CVP_CancelQueue'),nil,function() Feedback.cancel(p) end)
         M.hint(opt,getText('IGUI_CVP_QueueCancelHint'))
@@ -227,7 +257,8 @@ function M.begin(p,context,objects,focused,available)
     local material,available=M.material(p,false,available)
     local scope={material=material,available=available,vehicle=v,clicked=clicked,bodyClick=any,bodyCount=count,root=root,vehicles={},bodies={},active=Feedback.active[p]}
     local best=36
-    if not focused and not v and not any then
+    scope.vehicleChoices=choices
+    if not focused and not v and not any and not choices then
         local cars=getCell():getVehicles():iterator()
         while cars:hasNext() do local car=cars:next()
             local d=(car:getX()-p:getX())^2+(car:getY()-p:getY())^2
@@ -238,9 +269,7 @@ function M.begin(p,context,objects,focused,available)
     function scope:vehicleMenu(car)
         if self.vehicle or self.primary==car then return self.root end
         if not self.vehicles[car] then
-            local name=car:getScript():getName()
-            name=(getTextOrNull and getTextOrNull('IGUI_VehicleName'..name)) or name
-            self.vehicles[car]=M.sub(self.root,name)
+            self.vehicles[car]=M.sub(self.root,M.vehicleName(car))
         end
         return self.vehicles[car]
     end
