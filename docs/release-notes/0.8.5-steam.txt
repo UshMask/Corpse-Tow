@@ -1,0 +1,15 @@
+Corpse Tow 0.8.5
+
+EN
+- Choose the right vehicle when two overlap. Fixed a Lua error and missed roof clicks in Project Viewpoint.
+- Preview rope use and gear returns. Dismantling progress now counts sections.
+- In multiplayer, walk around occupied tow points and keep your gear if another player claims a body first. Old actions stop on reconnect.
+- Improved recovery when returning two ropes. After reconnecting, check your inventory. If the second rope is still attached, remove the section again. If a check is pending, wait for it to finish.
+- Back up your world. New JAR for Project Zomboid 42.23.0. Update and restart the server and every client together. Check ZombieBuddy for a new approval prompt.
+
+RU
+- При наложении машин можно выбрать нужную. В Project Viewpoint исправлены ошибка Lua и промахи при нажатии на крышу.
+- Добавлены подсказки о расходе верёвок и возврате материалов. Прогресс разбора считается по участкам.
+- В мультиплеере персонаж обходит занятую точку. Если другой игрок привязал тело первым, ваши материалы сохранятся. При переподключении старые действия отменяются.
+- Улучшен возврат двух верёвок. После переподключения проверьте инвентарь. Если вторая верёвка ещё в связке, снова снимите участок. Если идёт сверка, дождитесь её завершения.
+- Сделайте копию мира. В обновлении новый JAR для Project Zomboid 42.23.0. Обновите и перезапустите сервер и все клиенты. Проверьте, запросил ли ZombieBuddy новое подтверждение.

@@ -1,0 +1,40 @@
+I just wanted to stop carrying bodies away from my base one at a time.
+
+[b]Tie several bodies to one rope and tow them away in a single trip.[/b] Attach the line to the front or rear of your vehicle. You can also tow bodies separately, carry a loose end or remove a body from the middle without breaking the rest of the line.
+
+[img]https://i.ibb.co/NgHJJd3b/Chat-GPT-GIF-20-2026-04-09-57.gif[/img]
+
+[h2]Getting started[/h2]
+[olist]
+[*]Install [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853]ZombieBuddy[/url] and enable its Java agent using the instructions on its page. Subscribing alone won’t start the agent.
+[*]Bring a rope, a heavy chain or a chain with a hook. Park near the bodies, get out and right-click a body or your vehicle. Choose one body or a nearby group. You can attach by the legs or neck, or let the mod pick the nearer end.
+[*]Drive to your destination and stop completely. Get out and right-click the vehicle.
+[/olist]
+[b]Detach from vehicle[/b] leaves the bodies tied together on the ground. You can reconnect them later.
+[b]Dismantle all groups[/b] unties the bodies and returns the gear to your inventory.
+
+[img]https://images.steamusercontent.com/ugc/16139958016612314058/577A0B36EC69D2CD2DC0AA256E420E2526F23E39/?imw=480&imh=336&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=false[/img]
+
+[h2]What changed in 0.8.5[/h2]
+[list]
+[*]When vehicles overlap, choose by distance and check the attachment marker. Picking also works on roofs in Project Viewpoint.
+[*]Check the rope estimate before tying a group. When dismantling, progress counts sections. A shared rope comes back once, after the last section.
+[*]In multiplayer, your character looks for a free spot if another player is at the hitch. If someone claims the body first, you keep your gear.
+[*]Lost connection while collecting two ropes? Rejoin and check your inventory. If the second rope is still attached, remove the section again. If the message says a check is pending, wait for it to finish.
+[/list]
+
+[h2]World settings and loot[/h2]
+The default limit is 32 bodies per group. You can adjust vehicle drag, blood trails, dirt and clothing wear. Animal carcass wear is on by default and can reduce meat yield by up to 10%.
+
+[b]Body wear is off by default.[/b] If enabled, prolonged towing can turn a body into a skeleton and eventually remove the remains. [b]Skeletonization destroys clothing and all loot, including items inside bags.[/b] Player bodies are exempt. Ropes and chains are preserved.
+
+[h2]Compatibility and updates[/h2]
+Tested on Project Zomboid 42.23.0. Single-player and experimental multiplayer. Project Viewpoint is optional. Basic Horse support leaves speed and stamina unchanged.
+
+Back up your world. This update includes a new JAR. Restart the game and review the ZombieBuddy prompt if it appears. In multiplayer, update and restart the server and all clients with the same game and mod versions. The Java agent is required on both sides.
+
+By default, other players can dismantle your lines and keep the gear. Server admins can disable [b]AllowDetachOthers[/b].
+
+Workshop ID 3823056494 · Mod ID CorpseProxyLab
+[url=https://steamcommunity.com/workshop/filedetails/discussion/3823056494/563671129707936878/]Report a bug[/url] · [url=https://github.com/UshMask/Corpse-Tow]GitHub[/url]
+Please include game and mod versions, SP or MP, steps to reproduce and a log or video.

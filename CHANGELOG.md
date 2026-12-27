@@ -4,6 +4,11 @@ English player-facing release history. Latest release first.
 
 ## Corpse Tow 0.8.5 — unreleased
 
+Back up your world. This update includes a new JAR for Project Zomboid 42.23.0. Update and restart the server and all clients together. Check ZombieBuddy for an approval prompt. Multiplayer remains experimental.
+
+- Choose between overlapping vehicles by distance and check the highlighted attachment point.
+- Track dismantling progress by section. A shared rope returns once, after the final section.
+- If you disconnect while collecting two ropes, rejoin and check your inventory. Wait for pending checks to finish. If a rope is still attached, remove the remaining section again.
 - In multiplayer, walk to a free spot beside a tow point when another player is standing in the way.
 - In Viewpoint, use the vehicle’s projected roof and sides when the camera ray misses the ground. Nearby vehicles no longer trigger a Lua error during selection.
 - Stop a prepared attachment if another player changes the first body’s connection. Skip attaching a shared rope to a body that was claimed while you walked.

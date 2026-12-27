@@ -1,23 +1,27 @@
-# Corpse Tow [B42] · черновик Workshop для 0.8.5
+# Corpse Tow [B42.23 • SP / MP]
 
-Текст для будущего выпуска. Перед размещением подтвердить сборку, приложить ссылку на её конкретный коммит, SHA-256 JAR и результаты проверок. Использовать три коротких GIF из игры с выбором группы, буксировкой и разницей между отцеплением и разбором. Оставить существующую обложку. Об исправлении GLFW или подтверждённой причине ошибки ПКМ пока не заявлять.
+**0.8.5 подготовлена к публикации.** [Карточка Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3823056494) · [История изменений](https://steamcommunity.com/sharedfiles/filedetails/changelog/3823056494) · [Состояние отправки](RELEASE_STATUS.md).
 
-**Оформление.** Предложение для заголовка — Corpse Tow [B42 • SP / MP]. Сначала показать результат уборки. Минимум в mod.info — 42.21, целевая сборка кандидата — 42.23.0. Указывать фактически проверенную версию. Оставить ссылку на инструкцию ZombieBuddy, не обещать поддержку всего диапазона и автоматическое доверие к JAR.
+## Материалы страницы
 
-**Материалы.** При сравнении ручной уборки и буксировки сохранить одинаковые расстояния, число тел и условия, подписать измеренное время. Для износа нужны реальные кадры стадий. При отсутствии кадров оставить текстовое предупреждение. Ближайшие планы помечать отдельно, дальние идеи обсуждать без обещания версии. После выпуска попросить в сообщениях об ошибках указать версии, SP или MP, шаги, моды и лог или видео.
+- На странице размещены общие инструкции для 0.8.4 — [RU](release-notes/workshop-2026-12-28-ru.txt) и [EN](release-notes/workshop-2026-12-28-en.txt).
+- Для 0.8.5 подготовлены описания с разметкой Steam и двумя прежними иллюстрациями — [русское](release-notes/0.8.5-ru.txt) и [английское](release-notes/0.8.5-en.txt).
+- [Двуязычная запись для Steam](release-notes/0.8.5-steam.txt) сопровождает обновление файлов один раз. [Подробная история](../CHANGELOG.md) хранится в проекте.
+- Заголовок одинаковый для обоих языков. Обложка, видимость, зависимости и теги остаются прежними. Workshop ID `3823056494`, App ID `108600`, Mod ID `CorpseProxyLab`.
 
-## RU
+## Комплект
 
-Свяжите несколько тел одной верёвкой и вывезите их за один рейс. Остановите машину, выйдите и нажмите ПКМ по телу или машине. При отцеплении связка останется на земле. Чтобы забрать материалы, выберите «Разобрать все связки».
+Проверенная версия игры — 42.23.0. Минимум в `mod.info` — 42.21. Мультиплеер экспериментальный. [Проверки и ограничения](ACCEPTANCE_0_8_5_RC10.md) · [Обновление игры и сервера](../README.md#установка-и-игра).
 
-Corpse Tow 0.8.5 для Project Zomboid 42.23.0. Нужен Java-агент [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). Viewpoint по желанию. Мультиплеер экспериментальный. Перед обновлением сделайте копию мира. Серверу и всем клиентам нужны агент, одинаковые версии игры и мода и перезапуск после обновления.
+| Что сверять | Значение |
+|---|---|
+| Исходники RC10 | `958a07a6d0e4b058b09dc1efdfd8ed47bcd3e226` |
+| `CorpseTow-0.8.5.zip`, SHA-256 | `7ef373542e2c89676a25832ee13c0edc2e8d4644c860fb48d742d03ca47b58cc` |
+| `CorpseProxyWorld.jar`, SHA-256 | `0b514ca9554c479d823f8e6c24c986530a8015ddd92f246b964cea3c1404e11e` |
+| `manifest.json`, SHA-256 | `80f36ad6b38ca864ee696f47aca7dfc3e6e71b67a8c40b8d841417c78526f231` |
 
-По умолчанию другие игроки могут разбирать ваши крепления. Материалы получит тот, кто разбирает связку. На публичном сервере можно отключить AllowDetachOthers. Износ туш животных включён и может уменьшить выход мяса максимум на 10%. Расширенный износ тел выключен. При его включении скелетизация уничтожает содержимое инвентаря тела. Тела игроков исключены из этого эффекта.
+Локально рядом с рабочей копией в `corpse-tow-085-build/release-0.8.5/` лежат ZIP, `candidate.json`, `manifest.json` и результаты отправки. В Steam загружаются только 76 файлов из `Workshop/Contents`. Отдельной подписи `.zbs` нет. В пакет не входят тестовые профили, разрешения ZombieBuddy и отчёты.
 
-## EN
+## Сверка в Steam
 
-Connect several bodies with one rope and tow them away in one trip. Park, get out and right-click a body or vehicle. Detaching leaves the line on the ground. Dismantle all lines to collect your gear.
-
-Corpse Tow 0.8.5 for Project Zomboid 42.23.0. Requires the [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853) Java agent. Viewpoint is optional. Multiplayer is experimental. Back up your world first. Install the agent on the server and every client, match game and mod versions and restart after updates.
-
-By default, other players can dismantle your lines and collect the gear. Public servers can disable AllowDetachOthers. Animal carcass wear is on by default and can reduce meat yield by up to 10%. Extended body wear is off by default. If enabled, skeletonization destroys the contents of the body's inventory. Player bodies are exempt from this effect.
+До отправки сверить владельца, ID, публичность и текущий манифест. При сбое сначала запросить состояние карточки. Если манифест изменился, проверить фактическое содержимое перед любым повтором. После подтверждения обновления сверить оба заголовка и текста, запись в истории и хеши всех 76 скачанных файлов. При исправлении локализации повторно не отправлять пакет и список изменений.
