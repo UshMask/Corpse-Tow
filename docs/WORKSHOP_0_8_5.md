@@ -1,6 +1,6 @@
 # Corpse Tow [B42.23 • SP / MP]
 
-**0.8.5 подготовлена к публикации.** [Карточка Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3823056494) · [История изменений](https://steamcommunity.com/sharedfiles/filedetails/changelog/3823056494) · [Состояние отправки](RELEASE_STATUS.md).
+**[0.8.5 на GitHub](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5) готова к отправке в Steam.** [Карточка Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3823056494) · [История изменений](https://steamcommunity.com/sharedfiles/filedetails/changelog/3823056494) · [Состояние отправки](RELEASE_STATUS.md).
 
 ## Материалы страницы
 

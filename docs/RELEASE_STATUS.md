@@ -1,6 +1,10 @@
 # Состояние выпусков
 
-## 0.8.5 — публикация, 28.12.2026
+## 0.8.5 — GitHub, 28.12.2026
+
+[Релиз v0.8.5](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5) содержит игровой архив `CorpseTow-0.8.5.zip`, исходники и тесты с тем же JAR в `CorpseTow-0.8.5-source-and-tests.zip`, манифест 76 файлов и `SHA256SUMS.txt`. [Исходный коммит RC10](https://github.com/UshMask/Corpse-Tow/commit/958a07a6d0e4b058b09dc1efdfd8ed47bcd3e226) и тег выпуска отличаются только документацией. В самом репозитории хранятся исходники Java без скомпилированного JAR.
+
+### Steam Workshop на момент выпуска в GitHub
 
 **Страница обновлена, файлы остаются на 0.8.4.** [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3823056494) вернул новый заголовок `Corpse Tow [B42.23 • SP / MP]` и оба описания. Проверено точное совпадение с [RU](release-notes/workshop-2026-12-28-ru.txt) и [EN](release-notes/workshop-2026-12-28-en.txt) после нормализации переводов строк. Публичность, обложка и теги сохранены. Манифест остался `7530272147721793824`.
 
