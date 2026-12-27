@@ -124,31 +124,28 @@ function Actions:begin(p,total,kind,after)
             ISTimedActionQueue.add(action)
         end
         local square=getCell():getGridSquare(math.floor(point.x),math.floor(point.y),math.floor(point.z))
-        local function inReach(limit2)
-            return (p:getX()-point.x)^2+(p:getY()-point.y)^2<=limit2
-                and math.floor(p:getZ())==math.floor(point.z)
-                and square and p:getSquare() and p:getSquare():canReachTo(square)
-        end
-        if inReach(2.25) then arrival();return end
-        local locations={}
-        if not vehicle then locations={point.x,point.y,math.floor(point.z)} end
-        for i=0,7 do local angle=i*math.pi/4
-            locations[#locations+1]=point.x+math.cos(angle)*.85
-            locations[#locations+1]=point.y+math.sin(angle)*.85;locations[#locations+1]=math.floor(point.z)
-        end
-        local path=ISPathFindAction:pathToNearest(p,locations);local stop=path.stop
-        -- Another player can occupy the exact waypoint. Leave some room for
-        -- braking inside the 1.5-tile action radius. Native perform clears the
-        -- path and calls arrival, which validates the live target again.
-        local update=path.update
-        path.update=function(a)
-            if not self.finished and inReach(1.2^2)
-                and not p:pressedMovement(false) and not p:pressedCancelAction() then
-                a:forceComplete()
-                return
+        if square and p:getSquare() and p:getSquare():canReachTo(square)
+            and math.floor(p:getZ())==math.floor(point.z) and (p:getX()-point.x)^2+(p:getY()-point.y)^2<=2.25 then arrival();return end
+        -- Native pathfinding can insist on an occupied waypoint until it times
+        -- out. Offer only free approaches, leaving movement and cancellation native.
+        local players=isClient() and getOnlinePlayers and getOnlinePlayers()
+        local locations,z={},math.floor(point.z)
+        local function candidate(x,y)
+            if players then
+                for n=0,players:size()-1 do
+                    local other=players:get(n)
+                    if other~=p and math.floor(other:getZ())==z
+                        and (other:getX()-x)^2+(other:getY()-y)^2<.55^2 then return end
+                end
             end
-            update(a)
+            locations[#locations+1]=x;locations[#locations+1]=y;locations[#locations+1]=z
         end
+        if not vehicle then candidate(point.x,point.y) end
+        for i=0,7 do local angle=i*math.pi/4
+            candidate(point.x+math.cos(angle)*.85,point.y+math.sin(angle)*.85)
+        end
+        if #locations==0 then self:finish(false,nil,'IGUI_CVP_NoPath');return end
+        local path=ISPathFindAction:pathToNearest(p,locations);local stop=path.stop
         local start=path.start
         path.start=function(a)
             if start then start(a) end

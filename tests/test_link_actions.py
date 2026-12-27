@@ -257,33 +257,42 @@ class LinkActionTests(unittest.TestCase):
                     assert(rope:getContainer()~=CVPEquipmentRuntime.container);intact(body)
                 ''')
 
-    def test_occupied_waypoint_stops_in_reach_without_bypassing_action(self):
-        for client in (False, True):
-            with self.subTest(client=client):
-                l = scene(client); l.execute('''
-                    local native,complete=0,0
-                    ISPathFindAction.update=function() native=native+1 end
+    def test_occupied_hitch_waypoint_offers_free_sides_to_native_pathfinder(self):
+        for floor, expected in ((0, 7), (1, 8)):
+            with self.subTest(floor=floor):
+                l = scene(True); l.globals().floor = floor; l.globals().expected = expected
+                l.execute('''
+                    car.x=6;local x,y=require('CVP_Geometry').anchor(car,'hitch')
+                    local other=actor('IsoPlayer',x+.85,y)
+                    other.getZ=function() return floor end
+                    function getOnlinePlayers() return list({player,other}) end
                     local original=ISPathFindAction.pathToNearest
-                    function ISPathFindAction:pathToNearest(...)
-                        local a=original(self,...);a.update=self.update
-                        a.forceComplete=function() complete=complete+1 end
-                        return a
+                    local offered
+                    function ISPathFindAction:pathToNearest(p,locations)
+                        offered=locations;return original(self,p,locations)
                     end
-                    car.x=6;local job=Actions:create(player,A,C,rope);finishStage()
-                    local path=queued;assert(path.isPath);path:start();path:update()
-                    local x,y=require('CVP_Geometry').anchor(car,'hitch')
-                    player.x=x;player.y=y-.76
-                    local sq=player:getSquare();local reach=sq.canReachTo
-                    sq.canReachTo=function() return false end;path:update();sq.canReachTo=reach
-                    player.pressedMovement=function() return true end;path:update()
-                    player.pressedMovement=function() return false end
-                    player.pressedCancelAction=function() return true end;path:update()
-                    assert(native==4 and complete==0)
-                    player.pressedCancelAction=function() return false end;path:update()
-                    assert(complete==1 and #requests==1 and rope:getContainer()==storage)
-                    path.onComplete();assert(queued.endpoint=='vehicle')
+                    local job=Actions:create(player,A,C,rope);finishStage()
+                    assert(queued.isPath and #offered==3*expected and #requests==1)
+                    if floor==0 then
+                        for i=1,#offered,3 do
+                            assert((offered[i]-other:getX())^2+(offered[i+1]-other:getY())^2>=.55^2)
+                        end
+                    end
+                    finishStage();assert(queued.endpoint=='vehicle' and rope:getContainer()==storage)
                     finishStage();assert(job.finished and #requests==2 and next(S.graph.links))
                 ''')
+
+    def test_no_free_waypoints_preserves_item_and_sends_no_create(self):
+        l = scene(True); l.execute('''
+            car.x=6;local x,y=require('CVP_Geometry').anchor(car,'hitch')
+            local others={}
+            for i=0,7 do local angle=i*math.pi/4
+                others[i+1]=actor('IsoPlayer',x+math.cos(angle)*.85,y+math.sin(angle)*.85)
+            end
+            function getOnlinePlayers() return list(others) end
+            local job=Actions:create(player,A,C,rope);finishStage()
+            assert(job.finished and #requests==1 and rope:getContainer()==storage and not next(S.graph.links))
+        ''')
 
     def test_failed_path_preserves_equipment(self):
         l = scene(); l.execute('''
