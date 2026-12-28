@@ -161,7 +161,7 @@ class LinkExtensionTests(unittest.TestCase):
             assert(not E.releaseLink('section',1,destination,transfer))
         ''')
 
-    def test_partial_return_survives_fresh_vm_and_does_not_duplicate_first_rope(self):
+    def reload_partial_pair(self):
         a=ledger();a.execute('''
             base();assert(extend());local normal=transfer
             transfer=function(i,src,dst) if i==extra and dst==destination then return false,'second refused' end;return normal(i,src,dst) end
@@ -174,12 +174,38 @@ class LinkExtensionTests(unittest.TestCase):
         ''')
         b=ledger(plain(a.globals().persisted))
         b.globals().first=b.table_from(plain(a.globals().original.state),recursive=True)
+        b.execute('source:Remove(original);delivered=destination:AddItem(item(first))')
+        return b
+
+    def test_partial_return_survives_fresh_vm_and_does_not_duplicate_first_rope(self):
+        b=self.reload_partial_pair()
         b.execute('''
-            source:Remove(original);destination:AddItem(item(first))
             assert(remove());assert(#destination.rows==2 and not next(E.links().links))
             assert(destination:getItemWithID(42).state.name=='original')
             assert(destination:getItemWithID(43).state.name=='extension')
             assert(not E.releaseLink('section',1,destination,transfer));assert(#destination.rows==2)
+        ''')
+
+    def test_reloaded_pair_retries_only_second_rope_after_nested_id_conflict(self):
+        b=self.reload_partial_pair()
+        b.execute('''
+            local bag=item({id=91,type='Base.Bag_DuffelBag'});bag.inv=container()
+            local conflict=item({id=43,type='Base.HeavyChain'})
+            bag.inv:AddItem(conflict);destination:AddItem(bag)
+            local row=E.links().links.section
+            local before=writes
+            for attempt=1,2 do
+                local ok,why=remove()
+                assert(not ok and why=='IGUI_CVP_PartialReturn')
+                assert(writes==before and transfers==0)
+                assert(persisted.rows[row.equipment].state=='released')
+                assert(persisted.rows[row.extension].state=='held')
+                assert(destination:getItemWithID(42)==delivered and bag.inv:getItemWithID(43)==conflict)
+            end
+            bag.inv:Remove(conflict);assert(remove())
+            assert(transfers==1 and #destination.rows==3 and destination:getItemWithID(42)==delivered)
+            assert(destination:getItemWithID(43).state.name=='extension')
+            assert(not next(E.links().links) and not next(persisted.rows))
         ''')
 
     def test_return_write_failure_preserves_delivered_original_and_can_retry(self):

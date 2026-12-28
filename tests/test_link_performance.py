@@ -348,6 +348,27 @@ class LinkPerformanceTests(unittest.TestCase):
         s.execute('player.x=player.x+1;now=now+100;CVPMPServer.tick()')
         self.assertFalse(any(p['who']=='owner' for p in take(s, 'packets')))
 
+    def test_unchanged_pages_refresh_load_without_graph_heartbeat(self):
+        n = Network()
+        n.server.execute("root=link(C,A,rope);R.loads={[car]=750}")
+        n.publish()
+        owner = n.clients['owner']
+        owner.execute("before=CVPMPClient.sequence;now=now+100")
+        n.server.execute('''
+            now=now+100
+            local net=CVPMPServer
+            net.sequence=net.sequence+1
+            net.publish(player,net.capture(),true)
+        ''')
+        packets = take(n.server, 'packets')
+        self.assertEqual([(p['who'], p['name']) for p in packets], [('owner', 'loads')])
+        n.receive(packets[0])
+        owner.execute('''
+            local net=CVPMPClient
+            assert(net.sequence==before and net.loadSequence>before and net.loadReceived==now)
+            assert(net.loads['sql:71'].resistanceForceN==750)
+        ''')
+
     def test_last_visible_load_sends_one_clear_then_stays_idle(self):
         n=Network();s=n.server
         s.execute('root=link(C,A,rope)');n.publish()
