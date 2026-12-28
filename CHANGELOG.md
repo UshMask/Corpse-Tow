@@ -4,7 +4,7 @@ English player-facing release history. Latest release first.
 
 ## Corpse Tow 0.8.5 — [GitHub release](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5), 28 Dec 2026
 
-The Steam Workshop package is still at 0.8.4 as of this release. Use the same version on all clients and the server.
+The [Steam Workshop release](https://steamcommunity.com/sharedfiles/filedetails/changelog/3823056494) matches all 76 files in the GitHub game ZIP. Use the same version on all clients and the server.
 
 Back up your world. This update includes a new JAR for Project Zomboid 42.23.0. Update and restart the server and all clients together. Check ZombieBuddy for an approval prompt. Multiplayer remains experimental.
 

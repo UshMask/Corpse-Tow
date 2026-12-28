@@ -2,7 +2,7 @@
 
 Свяжите несколько тел одной верёвкой и увезите их за один рейс. Мод для Project Zomboid 42.23.0, одиночной игры и экспериментального мультиплеера. [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3823056494) · Workshop ID `3823056494` · Mod ID `CorpseProxyLab`.
 
-**28 декабря 2026.** [Скачать 0.8.5 с GitHub](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5) · [Изменения](CHANGELOG.md) · [Проверки RC10](docs/ACCEPTANCE_0_8_5_RC10.md). В Steam Workshop пока доступна **0.8.4**. [Состояние публикации](docs/RELEASE_STATUS.md).
+**28 декабря 2026.** [Скачать 0.8.5 с GitHub](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5) · [Изменения](CHANGELOG.md) · [Проверки RC10](docs/ACCEPTANCE_0_8_5_RC10.md). [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3823056494) и GitHub распространяют один и тот же комплект **0.8.5**. [Состояние публикации](docs/RELEASE_STATUS.md).
 
 Для ручной установки скачайте `CorpseTow-0.8.5.zip` и скопируйте папку `Contents/mods/CorpseProxyLab` в каталог модов игры. На Windows получится `%UserProfile%\Zomboid\mods\CorpseProxyLab\42\mod.info`. Оставьте активной только одну копию `CorpseProxyLab`. Автоматические архивы GitHub «Source code» не содержат скомпилированный JAR.
 

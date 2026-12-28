@@ -1,6 +1,6 @@
 # Corpse Tow — дорожная карта
 
-**28 декабря 2026.** [0.8.5 на GitHub](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5) соответствует [RC10](docs/ACCEPTANCE_0_8_5_RC10.md) для 42.23.0. В Workshop остаётся **0.8.4**. Следующая плановая версия — **0.8.6**. [Решения по прежним планам](docs/PLAN_DECISIONS.md) · [Состояние выпусков](docs/RELEASE_STATUS.md).
+**28 декабря 2026.** [0.8.5 на GitHub](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5) соответствует [RC10](docs/ACCEPTANCE_0_8_5_RC10.md) для 42.23.0. [В Workshop опубликована 0.8.5](https://steamcommunity.com/sharedfiles/filedetails/changelog/3823056494). Все 76 файлов совпали с выпуском GitHub. Следующая плановая версия — **0.8.6**. [Решения по прежним планам](docs/PLAN_DECISIONS.md) · [Состояние выпусков](docs/RELEASE_STATUS.md).
 
 ## 0.8.5 · предсказуемые действия и возврат предметов
 

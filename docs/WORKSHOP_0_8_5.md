@@ -1,12 +1,12 @@
 # Corpse Tow [B42.23 • SP / MP]
 
-**[0.8.5 на GitHub](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5) готова к отправке в Steam.** [Карточка Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3823056494) · [История изменений](https://steamcommunity.com/sharedfiles/filedetails/changelog/3823056494) · [Состояние отправки](RELEASE_STATUS.md).
+**Все 76 файлов [выпуска 0.8.5 на GitHub](https://github.com/UshMask/Corpse-Tow/releases/tag/v0.8.5) совпали с файлами из Steam Workshop.** [Карточка Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3823056494) · [История изменений](https://steamcommunity.com/sharedfiles/filedetails/changelog/3823056494) · [Состояние отправки](RELEASE_STATUS.md).
 
 ## Материалы страницы
 
-- На странице размещены общие инструкции для 0.8.4 — [RU](release-notes/workshop-2026-12-28-ru.txt) и [EN](release-notes/workshop-2026-12-28-en.txt).
-- Для 0.8.5 подготовлены описания с разметкой Steam и двумя прежними иллюстрациями — [русское](release-notes/0.8.5-ru.txt) и [английское](release-notes/0.8.5-en.txt).
-- [Двуязычная запись для Steam](release-notes/0.8.5-steam.txt) сопровождает обновление файлов один раз. [Подробная история](../CHANGELOG.md) хранится в проекте.
+- Архив промежуточных инструкций для 0.8.4 — [RU](release-notes/workshop-2026-12-28-ru.txt) и [EN](release-notes/workshop-2026-12-28-en.txt).
+- Для 0.8.5 опубликованы описания с разметкой Steam и двумя прежними иллюстрациями — [русское](release-notes/0.8.5-ru.txt) и [английское](release-notes/0.8.5-en.txt).
+- [Двуязычная запись для Steam](release-notes/0.8.5-steam.txt) опубликована один раз. [Подробная история](../CHANGELOG.md) хранится в проекте.
 - Заголовок одинаковый для обоих языков. Обложка, видимость, зависимости и теги остаются прежними. Workshop ID `3823056494`, App ID `108600`, Mod ID `CorpseProxyLab`.
 
 ## Комплект
